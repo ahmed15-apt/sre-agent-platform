@@ -1,0 +1,6 @@
+# redis, prod. Still one pod and no persistence: this is a demo cluster.
+# In a real deployment this chart is replaced by a managed Redis.
+replicaCount: 1
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 512Mi}

@@ -1,0 +1,527 @@
+/* agent-platform status page.
+   One accent (green), near-black ground, monospace for labels and numbers.
+   No web fonts, no icons: the only external request is this file and app.js. */
+
+:root {
+  --bg: #08090b;
+  --panel: #0e1014;
+  --panel-2: #11151a;
+  --line: #1e242c;
+  --line-soft: #171c23;
+  --text: #e8edf3;
+  --muted: #98a3b3;
+  --ok: #35e08a;
+  --warn: #f2b53c;
+  --bad: #ff6b6b;
+  --unknown: #8b95a5;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  padding: 24px clamp(16px, 4vw, 40px) 48px;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 var(--sans);
+  max-width: 1120px;
+  margin-inline: auto;
+  min-height: 100vh;
+}
+
+/* A focus ring that survives on a dark background and is never removed. */
+:focus-visible {
+  outline: 2px solid var(--ok);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+a { color: var(--ok); text-decoration: none; border-bottom: 1px solid #35e08a55; }
+a:hover { border-bottom-color: var(--ok); }
+
+code {
+  font-family: var(--mono);
+  font-size: .85em;
+  background: #ffffff0d;
+  padding: .1em .35em;
+  border-radius: 4px;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--panel);
+  padding: 8px 12px;
+}
+.skip:focus { left: 8px; top: 8px; z-index: 10; }
+
+/* ---------------------------------------------------------------- labels -- */
+.eyebrow {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.muted { color: var(--muted); }
+
+/* ---------------------------------------------------------------- header -- */
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.brand { display: flex; align-items: baseline; gap: 12px; }
+.brand-name { font-family: var(--mono); font-size: 15px; letter-spacing: -.01em; }
+
+/* The pill. Colour is a second signal: the word inside says the state too. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  min-width: 148px;
+  justify-content: center;
+}
+.pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--unknown);
+  flex: none;
+}
+.pill[data-state="operational"] { color: var(--ok); border-color: #35e08a3d; background: #0c2118; }
+.pill[data-state="operational"] .pill-dot { background: var(--ok); animation: pulse 2.6s ease-out infinite; }
+.pill[data-state="degraded"] { color: var(--warn); border-color: #f2b53c3d; background: #221a08; }
+.pill[data-state="degraded"] .pill-dot { background: var(--warn); animation: pulse 1.8s ease-out infinite; }
+.pill[data-state="down"] { color: var(--bad); border-color: #ff6b6b3d; background: #240f11; }
+.pill[data-state="down"] .pill-dot { background: var(--bad); }
+.pill[data-state="unknown"] .pill-dot { background: var(--unknown); }
+
+@keyframes pulse {
+  0%   { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
+  70%  { box-shadow: 0 0 0 7px transparent; opacity: .85; }
+  100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
+}
+
+/* Reserved space, so the banner appearing does not push the page down. */
+.notice {
+  min-height: 22px;
+  margin: 14px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--bad);
+  visibility: hidden;
+}
+/* No transition here on purpose: a banner that fades in is a banner that can be
+   photographed half-faded, and its appearance must not move the page. */
+.notice[data-visible="true"] { visibility: visible; }
+
+/* ------------------------------------------------------------------ hero -- */
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.05fr .95fr;
+  gap: clamp(24px, 4vw, 48px);
+  align-items: start;
+  padding: 36px 0 32px;
+  /* The aurora is clipped to the hero and never reaches the content: it sits at
+     z-index 0, the two children sit at 1. */
+  overflow: hidden;
+  isolation: isolate;
+}
+.hero > * { position: relative; z-index: 1; }
+
+/* A slow green aurora: three soft radial gradients, no filter, animated with
+   transform only so it costs a compositor layer and no repaints. The alphas are
+   deliberately low: this is atmosphere, not a light show, and the text above it
+   has to keep its contrast. */
+.aurora {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* The hero clips this layer, and a clip through a bright gradient reads as a
+     panel edge rather than depth. Two things stop that: every blob is placed so
+     its bright core sits inside the hero and its own gradient has faded to
+     nothing before the clip, and this vertical fade finishes the bottom off. */
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+}
+.aurora .blob {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(53, 224, 138, .14) 0%,
+    rgba(53, 224, 138, .06) 38%,
+    rgba(53, 224, 138, 0) 68%
+  );
+  will-change: transform;
+  animation: aurora-a 84s ease-in-out infinite;
+}
+.aurora .b1 { width: 40rem; height: 40rem; left: -6rem; top: -18rem; }
+.aurora .b2 {
+  width: 34rem;
+  height: 34rem;
+  right: -2rem;
+  top: -14rem;
+  animation-name: aurora-b;
+  animation-duration: 96s;
+  animation-delay: -22s;
+  opacity: .85;
+}
+.aurora .b3 {
+  width: 26rem;
+  height: 26rem;
+  left: 32%;
+  bottom: -6rem;
+  animation-name: aurora-c;
+  animation-duration: 72s;
+  animation-delay: -40s;
+  opacity: .7;
+}
+.aurora .dots {
+  position: absolute;
+  inset: -28px;
+  background-image: radial-gradient(circle, rgba(232, 237, 243, .85) 1px, transparent 1px);
+  background-size: 26px 26px;
+  opacity: .09;
+  mask-image: radial-gradient(120% 95% at 42% 0%, #000 0%, rgba(0, 0, 0, .35) 55%, transparent 78%);
+  -webkit-mask-image: radial-gradient(120% 95% at 42% 0%, #000 0%, rgba(0, 0, 0, .35) 55%, transparent 78%);
+  animation: aurora-dots 54s linear infinite;
+  will-change: transform;
+}
+
+@keyframes aurora-a {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(6%, 8%, 0) scale(1.12); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes aurora-b {
+  0%   { transform: translate3d(0, 0, 0) scale(1.05); }
+  50%  { transform: translate3d(-7%, 6%, 0) scale(.94); }
+  100% { transform: translate3d(0, 0, 0) scale(1.05); }
+}
+@keyframes aurora-c {
+  0%   { transform: translate3d(-4%, 2%, 0) scale(.98); }
+  50%  { transform: translate3d(8%, -6%, 0) scale(1.1); }
+  100% { transform: translate3d(-4%, 2%, 0) scale(.98); }
+}
+@keyframes aurora-dots {
+  /* Exactly one tile, so the loop is seamless. */
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-26px, -26px, 0); }
+}
+.hero-copy h1 {
+  margin: 12px 0 0;
+  font-size: clamp(1.55rem, 3.1vw, 2.3rem);
+  line-height: 1.16;
+  letter-spacing: -.02em;
+  font-weight: 600;
+  max-width: 22ch;
+}
+.lede {
+  margin: 16px 0 0;
+  color: var(--muted);
+  max-width: 46ch;
+  font-size: 15px;
+}
+.hero-meta {
+  margin: 22px 0 0;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* -------------------------------------------------------------- topology -- */
+.topo {
+  margin: 0;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.topo figcaption { margin-bottom: 10px; }
+.topo-svg { width: 100%; height: auto; display: block; }
+.topo-narrow { display: none; }
+
+.node rect {
+  fill: var(--panel-2);
+  stroke: var(--line);
+  stroke-width: 1;
+  transition: stroke .3s ease, fill .3s ease;
+}
+.node .dot { fill: var(--unknown); transition: fill .3s ease; }
+.node-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  fill: var(--text);
+}
+.node-state {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  fill: var(--muted);
+  text-transform: uppercase;
+}
+.node[data-state="up"] rect { stroke: #35e08a4d; }
+.node[data-state="up"] .dot { fill: var(--ok); }
+.node[data-state="up"] .node-state { fill: var(--ok); }
+.node[data-state="degraded"] rect { stroke: #f2b53c66; }
+.node[data-state="degraded"] .dot { fill: var(--warn); }
+.node[data-state="degraded"] .node-state { fill: var(--warn); }
+.node[data-state="down"] rect { stroke: #ff6b6b66; }
+.node[data-state="down"] .dot { fill: var(--bad); }
+.node[data-state="down"] .node-state { fill: var(--bad); }
+
+.edge line { stroke: #2a323d; stroke-width: 1.25; }
+.edge-head { fill: #2a323d; }
+.edge-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  fill: var(--muted);
+  text-anchor: middle;
+}
+.edge-label-wide { font-size: 12px; text-anchor: start; }
+
+.topo-narrow .node-name { font-size: 13px; }
+.topo-narrow .node-state { font-size: 11px; }
+
+/* ---------------------------------------------------------------- panels -- */
+.panel {
+  margin-top: 18px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.panel-head { display: flex; justify-content: space-between; align-items: center; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  margin-top: 16px;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.stat { background: var(--panel); padding: 16px 16px 14px; }
+.stat-label {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stat-value[data-tone="ok"] { color: var(--text); }
+.stat-value[data-tone="warn"] { color: var(--warn); }
+.stat-value[data-tone="bad"] { color: var(--bad); }
+.stat-value[data-tone="unknown"] { color: var(--muted); }
+
+.stat-value {
+  margin: 8px 0 4px;
+  font-family: var(--mono);
+  font-size: 26px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+  min-height: 29px;
+}
+.stat-meta { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.meter {
+  margin-top: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ffffff12;
+  overflow: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ok);
+  /* Width is set instantly on purpose: a growing bar is motion for its own
+     sake, and it is the one thing that would still be animating when the page
+     is captured or read by a screen reader. */
+  transition: background .3s ease;
+}
+
+.traffic {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+.traffic dt {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.traffic dd {
+  margin: 4px 0 0;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ runs -- */
+.runs {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  min-height: 88px; /* two rows: a refresh never moves the footer */
+}
+.run {
+  display: grid;
+  grid-template-columns: 148px 1fr auto;
+  gap: 14px;
+  align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.run:last-child { border-bottom: 0; }
+.run.empty { display: block; color: var(--muted); font-size: 14px; }
+/* Reserved line under the list, so the explanation appearing does not move the
+   footer, and so a sample row is never read as a live finding. */
+.panel-note {
+  min-height: 18px;
+  margin: 12px 0 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.run-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tag-sample {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px dashed #3a434f;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.sev {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  justify-self: start;
+  white-space: nowrap;
+}
+.sev[data-severity="critical"] { color: var(--bad); border-color: #ff6b6b40; background: #240f11; }
+.sev[data-severity="warning"] { color: var(--warn); border-color: #f2b53c40; background: #221a08; }
+.sev[data-severity="info"] { color: var(--ok); border-color: #35e08a40; background: #0c2118; }
+.run-summary { font-size: 14px; line-height: 1.45; }
+.run-time { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- footer -- */
+.site-footer {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.site-footer p { margin: 0; display: flex; gap: 10px; align-items: baseline; }
+.sep { opacity: .5; }
+
+/* --------------------------------------------------------------- a11y/ux -- */
+/* A value that changed gets a short fade, not a flash and not a move. */
+.flash { animation: fade .32s ease; }
+@keyframes fade { from { opacity: .35; } to { opacity: 1; } }
+
+/* State colours are never the only signal: every one of them sits next to a
+   word. `[data-state]` also drives the text, so a colour-blind reader loses
+   nothing. */
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; }
+  .hero-copy h1 { max-width: none; }
+}
+
+@media (max-width: 720px) {
+  body { padding: 18px 16px 36px; }
+  /* Smaller blobs, same alphas: on a narrow screen the same rem-sized circles
+     would fill the whole hero and stop reading as depth. */
+  .aurora .b1 { width: 22rem; height: 22rem; left: -7rem; top: -11rem; }
+  .aurora .b2 { width: 18rem; height: 18rem; right: -5rem; top: -9rem; }
+  .aurora .b3 { width: 14rem; height: 14rem; left: 20%; bottom: -4rem; }
+  .topo-wide { display: none; }
+  .topo-narrow { display: block; }
+  .stats { grid-template-columns: 1fr; }
+  .traffic { grid-template-columns: 1fr; gap: 12px; }
+  .run { grid-template-columns: 1fr auto; }
+  .run .run-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tag-sample {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px dashed #3a434f;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.sev { grid-column: 1 / -1; }
+  .site-header { flex-wrap: wrap; }
+  .pill { min-width: 132px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  /* Both layers stay, at their base transform: the page keeps its depth and
+     stops moving entirely. */
+  .aurora .blob,
+  .aurora .dots { will-change: auto; }
+}

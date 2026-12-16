@@ -1,0 +1,46 @@
+---
+# The tools you need on the host to drive the platform. Everything they install
+# is a client: the platform itself runs in the cluster, from git.
+- name: Install kubectl
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/{{ target_arch }}/kubectl"
+    dest: /usr/local/bin/kubectl
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download Helm
+  ansible.builtin.get_url:
+    url: "https://get.helm.sh/helm-{{ helm_version }}-linux-{{ target_arch }}.tar.gz"
+    dest: /tmp/helm.tar.gz
+    mode: "0644"
+
+- name: Unpack Helm
+  ansible.builtin.unarchive:
+    src: /tmp/helm.tar.gz
+    dest: /tmp
+    remote_src: true
+    creates: "/tmp/linux-{{ target_arch }}/helm"
+
+- name: Install Helm
+  ansible.builtin.copy:
+    src: "/tmp/linux-{{ target_arch }}/helm"
+    dest: /usr/local/bin/helm
+    mode: "0755"
+    remote_src: true
+
+- name: Install the ArgoCD CLI
+  ansible.builtin.get_url:
+    url: "https://github.com/argoproj/argo-cd/releases/download/{{ argocd_version }}/argocd-linux-{{ target_arch }}"
+    dest: /usr/local/bin/argocd
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install k3d on the host as well, for the local path
+  ansible.builtin.get_url:
+    url: "https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-{{ target_arch }}"
+    dest: /usr/local/bin/k3d
+    owner: root
+    group: root
+    mode: "0755"

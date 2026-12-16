@@ -1,0 +1,6 @@
+dependencies:
+- name: agent-lib
+  repository: file://../agent-lib
+  version: 0.1.0
+digest: sha256:810b61aad9b0659f63d94d616d56b87f861ee786e223582928b44895d068b4b4
+generated: "2026-12-16T10:17:34.693408988+02:00"

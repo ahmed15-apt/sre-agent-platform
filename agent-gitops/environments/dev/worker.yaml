@@ -1,0 +1,10 @@
+# worker, dev. One replica and a slow queue on purpose, so queue depth is
+# visible on the dashboard without having to generate load.
+replicaCount: 1
+image:
+  tag: dev
+env:
+  ENVIRONMENT: dev
+  WORKER_PROCESS_MS: "400"
+  WORKER_ERROR_RATE: "0.05"
+  REDIS_URL: redis://redis:6379/0

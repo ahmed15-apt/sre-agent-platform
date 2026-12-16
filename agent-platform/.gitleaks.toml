@@ -1,0 +1,21 @@
+# Extends the default gitleaks ruleset with a narrow allowlist for test fixtures
+# and docs. Keep this list short: every entry is a place a real secret could hide.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "agent-service-token"
+description = "Hardcoded bearer/API token in the service"
+regex = '''(?i)(api[_-]?key|bearer[_-]?token|secret[_-]?key)\s*[:=]\s*["'][A-Za-z0-9_\-]{16,}["']'''
+tags = ["key", "secret"]
+
+[allowlist]
+description = "Test fixtures and documentation placeholders"
+paths = [
+  '''tests/.*''',
+  '''.*\.md$''',
+]
+regexes = [
+  '''changeme''',
+  '''example\.com''',
+]

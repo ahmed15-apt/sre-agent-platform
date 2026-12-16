@@ -1,0 +1,148 @@
+# kube-prometheus-stack, sized to run on a laptop.
+# Everything here is a resource or retention decision; the SLOs themselves live
+# in observability/rules/agent-slo-rules.yaml.
+fullnameOverride: kube-prometheus-stack
+
+crds:
+  enabled: true
+
+alertmanager:
+  enabled: true
+  config:
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - matchers:
+            - severity = "critical"
+          receiver: "null"
+          continue: false
+    receivers:
+      - name: "null"
+      # A real receiver is one uncomment away. Slack incoming webhook:
+      # - name: slack
+      #   slack_configs:
+      #     - api_url: https://hooks.slack.com/services/XXX
+      #       channel: '#alerts'
+      #       send_resolved: true
+  alertmanagerSpec:
+    replicas: 1
+    retention: 24h
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+
+grafana:
+  enabled: true
+  # Laptop only. In a real cluster: grafana.admin.existingSecret.
+  adminPassword: admin
+  defaultDashboardsEnabled: true
+  defaultDashboardsTimezone: browser
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 384Mi
+  persistence:
+    enabled: false
+  service:
+    type: ClusterIP
+  grafana.ini:
+    analytics:
+      check_for_updates: false
+      reporting_enabled: false
+    log:
+      level: warn
+    auth.anonymous:
+      enabled: false
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+    datasources:
+      enabled: true
+  additionalDataSources:
+    # Loki is a second data source, not a second Grafana. One pane of glass.
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc.cluster.local:3100
+      jsonData:
+        maxLines: 1000
+        derivedFields:
+          - name: RequestID
+            matcherRegex: '"request_id":"(\w+)"'
+            url: "$${__value.raw}"
+
+prometheus:
+  enabled: true
+  prometheusSpec:
+    # 6h is enough for the burn-rate windows used here (the longest is 3d, so
+    # raise this if you want that alert to have full data).
+    retention: 6h
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    walCompression: true
+    # Select every ServiceMonitor/PodMonitor/PrometheusRule in the cluster,
+    # not only the ones this Helm release created. Without this, the chart in
+    # charts/agent is invisible to Prometheus.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+  admissionWebhooks:
+    enabled: true
+    patch:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi

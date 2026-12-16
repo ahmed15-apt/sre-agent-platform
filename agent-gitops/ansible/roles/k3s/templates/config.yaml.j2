@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/k3s).
+write-kubeconfig-mode: "0644"
+# The API certificate has to cover the name you reach it by, or kubectl fails
+# with a certificate error that looks like a network problem.
+tls-san:
+  - "{{ ansible_host | default(inventory_hostname) }}"
+  - "{{ inventory_hostname }}"
+disable:
+  # The host's firewall already handles exposure; the in-cluster service load
+  # balancer would compete with it for port 80/443.
+  - servicelb

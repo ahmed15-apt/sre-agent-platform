@@ -1,0 +1,53 @@
+# The first of two independent safety layers for the diagnosis agent.
+#
+# Layer 1 (here): the API server refuses any write from this ServiceAccount,
+# because this Role grants none. Layer 2 (app/diagnose/tools.py): the closed
+# tool allowlist means the service cannot even form the request. Either one
+# alone would be enough; both are here because "the model promised it would only
+# read" is not a security control.
+#
+# What is deliberately absent, and why:
+#   secrets         a read-only agent that can read Secrets can exfiltrate the
+#                   model API key. It gets none.
+#   configmaps      not needed: env vars already arrive through envFrom.
+#   pods/exec       exec is a shell, and a shell is a write.
+#   */scale         scaling is a write.
+#   everything else write verbs on every resource, on every API group.
+{{- $ctx := dict "root" $ "values" .Values -}}
+{{- if .Values.rbac.create }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agent-lib.fullname" $ctx }}-diagnose-readonly
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-lib.labels" $ctx | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "events", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  # The log subresource only supports get; list and watch on it are meaningless
+  # and are not granted.
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agent-lib.fullname" $ctx }}-diagnose-readonly
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-lib.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "agent-lib.fullname" $ctx }}-diagnose-readonly
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agent-lib.serviceAccountName" $ctx }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

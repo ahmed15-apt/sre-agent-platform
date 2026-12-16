@@ -1,0 +1,146 @@
+# Grafana Alloy: the log collector. One DaemonSet pod per node, reads the
+# container logs the kubelet already writes to /var/log/pods, parses the JSON
+# this service emits, and pushes to Loki.
+#
+# Promtail did this job until it reached end-of-life in March 2026. Alloy is the
+# supported replacement and speaks the same Loki push API.
+controller:
+  type: daemonset
+
+alloy:
+  # Reading /var/log/pods needs root: the files are 0600 owned by the container
+  # user. This is the one place in the project where a container runs as root,
+  # and it is why the monitoring namespace is not under the restricted PSS.
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    runAsNonRoot: false
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
+  mounts:
+    varlog: true
+    dockercontainers: false
+  configMap:
+    create: true
+    content: |
+      // ---------------------------------------------------------------
+      // 1. Find the pods we care about.
+      // ---------------------------------------------------------------
+      discovery.kubernetes "pods" {
+        role = "pod"
+        namespaces {
+          names = ["agent-dev", "agent-prod"]
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // 2. Turn pod metadata into labels, and build the log file path.
+      //    __path__ is the only thing local.file_match needs.
+      // ---------------------------------------------------------------
+      discovery.relabel "agent_pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          target_label  = "app"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+          separator     = "/"
+          regex         = "(.+);(.+)"
+          replacement   = "/var/log/pods/*$1/$2/*.log"
+          target_label  = "__path__"
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // 3. Tail those files.
+      // ---------------------------------------------------------------
+      local.file_match "agent_logs" {
+        path_targets = discovery.relabel.agent_pods.output
+        sync_period  = "10s"
+      }
+
+      loki.source.file "agent_logs" {
+        targets    = local.file_match.agent_logs.targets
+        forward_to = [loki.process.agent_logs.receiver]
+      }
+
+      // ---------------------------------------------------------------
+      // 4. Parse the app's JSON. The app already logs one object per line, so
+      //    this is a parse, not a regex. Extracted fields become labels only
+      //    when they are low cardinality: level and route are, request_id is
+      //    not (it stays a structured field you can filter on, not a label).
+      // ---------------------------------------------------------------
+      loki.process "agent_logs" {
+        stage.json {
+          expressions = {
+            level       = "level",
+            logger      = "logger",
+            msg         = "msg",
+            event       = "event",
+            route       = "route",
+            status      = "status",
+            duration_ms = "duration_ms",
+            request_id  = "request_id",
+            ts          = "ts",
+          }
+        }
+
+        stage.labels {
+          values = {
+            level = "",
+            event = "",
+            route = "",
+          }
+        }
+
+        // Keep the JSON as the log line so the Grafana panel can expand it.
+        stage.output {
+          source = "msg"
+        }
+
+        stage.timestamp {
+          source = "ts"
+          format = "RFC3339Nano"
+        }
+
+        stage.structured_metadata {
+          values = {
+            request_id  = "request_id",
+            duration_ms = "duration_ms",
+            status      = "status",
+          }
+        }
+
+        forward_to = [loki.write.default.receiver]
+      }
+
+      // ---------------------------------------------------------------
+      // 5. Ship it.
+      // ---------------------------------------------------------------
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+        external_labels = {
+          cluster = "k3d-agent",
+        }
+      }

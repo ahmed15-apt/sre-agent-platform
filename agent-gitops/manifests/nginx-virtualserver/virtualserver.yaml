@@ -1,0 +1,82 @@
+# NGINX Ingress Controller's VirtualServer. See README.md in this folder:
+# optional, alternative to the standard Ingress, needs NGINX IC installed.
+#
+# The thing this file exists to show: a weighted split between two versions of
+# the same service. `api` and `api-canary` are the same chart, same image
+# repository, different tags, deployed as two releases.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: platform
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+spec:
+  ingressClassName: nginx
+  host: agent.dev.localhost
+
+  # Named upstreams with active health checks. This is the part a plain Ingress
+  # cannot express: NGINX probes the backend itself and takes it out of
+  # rotation, independently of Kubernetes readiness.
+  upstreams:
+    - name: web
+      service: web
+      port: 80
+      healthCheck:
+        enable: true
+        path: /healthz
+        interval: 5s
+        fails: 3
+        passes: 2
+        port: 8080
+        timeout: 2s
+    - name: api
+      service: api
+      port: 80
+      healthCheck:
+        enable: true
+        path: /healthz
+        interval: 5s
+        fails: 3
+        passes: 2
+        port: 8080
+        timeout: 2s
+    - name: api-canary
+      service: api-canary
+      port: 80
+      healthCheck:
+        enable: true
+        path: /healthz
+        interval: 5s
+        fails: 3
+        passes: 2
+        port: 8080
+        timeout: 2s
+
+  routes:
+    # 90/10 canary. Change the weights, re-apply, and watch the split on the
+    # platform overview dashboard: the per-pod request panel separates the two.
+    - path: /api
+      splits:
+        - weight: 90
+          action:
+            pass: api
+        - weight: 10
+          action:
+            pass: api-canary
+
+    # Metrics stay inside the cluster.
+    - path: /api/metrics
+      action:
+        return:
+          code: 403
+          body: "metrics are internal\n"
+
+    # A whole subtree delegated to its own object: VirtualServerRoute.
+    - path: /v2
+      route: platform-v2-route
+
+    # Everything else is the web tier, which is also the default.
+    - path: /
+      action:
+        pass: web

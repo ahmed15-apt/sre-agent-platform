@@ -1,0 +1,194 @@
+# Admission-time policy. These run in the API server's admission chain, so a
+# manifest that breaks them is rejected before it is ever scheduled.
+#
+# Two layers, on purpose:
+#   - the namespaces carry pod-security.kubernetes.io/enforce=restricted, which
+#     is built into Kubernetes and costs nothing
+#   - these policies add the things PSS does not check (limits, tags, signature)
+#
+# Every rule below is satisfied by charts/agent as written. If you break one,
+# `kubectl apply` fails and the message tells you which rule.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: agent-require-nonroot
+  annotations:
+    policies.kyverno.io/title: Require non-root
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: pod-and-container-level
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  pod-security.kubernetes.io/enforce: restricted
+      validate:
+        message: >-
+          Pods in this namespace must run as non-root and must not be able to
+          escalate privileges. Set spec.securityContext.runAsNonRoot: true and
+          spec.containers[].securityContext.allowPrivilegeEscalation: false.
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            =(initContainers):
+              - =(securityContext):
+                  =(allowPrivilegeEscalation): false
+            containers:
+              - =(securityContext):
+                  =(allowPrivilegeEscalation): false
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: agent-disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Require an explicit image tag
+    policies.kyverno.io/severity: medium
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  pod-security.kubernetes.io/enforce: restricted
+      validate:
+        message: "Every image must carry a tag or a digest. `repo` alone is `repo:latest`."
+        pattern:
+          spec:
+            containers:
+              - image: "*:*"
+    - name: disallow-latest
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  pod-security.kubernetes.io/enforce: restricted
+      validate:
+        message: "The :latest tag is not allowed: it makes a rollback impossible to reason about. Pin a version or a digest."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: agent-require-resources
+  annotations:
+    policies.kyverno.io/title: Require requests and limits
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: containers-have-limits
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  pod-security.kubernetes.io/enforce: restricted
+      validate:
+        message: >-
+          Every container needs resources.requests and resources.limits for cpu
+          and memory. Without a limit one pod can starve the node; without a
+          request the scheduler is guessing.
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.resources.limits.cpu || '' }}"
+                    operator: Equals
+                    value: ""
+                  - key: "{{ element.resources.limits.memory || '' }}"
+                    operator: Equals
+                    value: ""
+                  - key: "{{ element.resources.requests.cpu || '' }}"
+                    operator: Equals
+                    value: ""
+                  - key: "{{ element.resources.requests.memory || '' }}"
+                    operator: Equals
+                    value: ""
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: agent-require-readonly-rootfs
+  annotations:
+    policies.kyverno.io/title: Require a read-only root filesystem
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: containers-readonly-rootfs
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  pod-security.kubernetes.io/enforce: restricted
+      validate:
+        message: >-
+          Containers must set securityContext.readOnlyRootFilesystem: true.
+          If the app needs to write, mount an emptyDir at that path.
+        foreach:
+          - list: "request.object.spec.containers"
+            pattern:
+              securityContext:
+                readOnlyRootFilesystem: true
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: agent-verify-image-signature
+  annotations:
+    policies.kyverno.io/title: Verify the image signature
+    policies.kyverno.io/severity: critical
+spec:
+  validationFailureAction: Audit
+  background: false
+  rules:
+    - name: verify-cosign-keyless
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [agent-dev, agent-prod]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/ahmed15-apt/agent-service*"
+          # Audit, not Enforce, and here is the honest reason: keyless
+          # verification calls Fulcio and Rekor over the internet and needs to
+          # read the public keyless bundle from the registry. On a laptop with a
+          # private GHCR image that fails, and Enforce would block every pod.
+          # Flip this to Enforce once the package is public.
+          failureAction: Audit
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors:
+            - count: 1
+              entries:
+                - keyless:
+                    subject: "https://github.com/ahmed15-apt/agent-service/.github/workflows/ci.yml@refs/heads/main"
+                    issuer: "https://token.actions.githubusercontent.com"
+                    rekor:
+                      url: https://rekor.sigstore.dev

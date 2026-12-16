@@ -1,0 +1,40 @@
+# Grafana Alloy replaces Promtail as the log collector (Promtail reached
+# end-of-life in March 2026). Same job: read container logs from the node,
+# parse the JSON, ship to Loki.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 0.12.2
+      helm:
+        releaseName: alloy
+        valueFiles:
+          - $values/logging/alloy/values.yaml
+    - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m

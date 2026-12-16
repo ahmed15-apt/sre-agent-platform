@@ -1,0 +1,281 @@
+# One repository, three services, one chain per service.
+# The matrix is the point: adding a service means adding a row, not a job.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------- source ----
+  sast:
+    name: SAST (semgrep, bandit)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install semgrep==1.96.0 bandit==1.8.6
+      - name: Semgrep (python rules + local rules)
+        run: semgrep scan --config p/python --config services/api/.semgrep --sarif --output semgrep.sarif --error
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - name: Bandit
+        run: bandit -r services/api/app services/worker -ll -f txt
+
+  secrets:
+    name: Secret scanning (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  # ---------------------------------------------------------------- test ---
+  test:
+    name: Test (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, worker, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          if [ -f "services/${{ matrix.service }}/requirements-dev.txt" ]; then
+            pip install -r "services/${{ matrix.service }}/requirements-dev.txt"
+          fi
+          pip install pytest==9.2.0 ruff==0.14.10
+      - name: Lint (python services)
+        run: |
+          if [ -f "services/${{ matrix.service }}/requirements-dev.txt" ]; then
+            ruff check "services/${{ matrix.service }}"
+          else
+            echo "web is static nginx; nothing to lint"
+          fi
+      - name: Tests
+        working-directory: services/${{ matrix.service }}
+        run: python -m pytest tests -q
+
+  # ----------------------------------------------------------------- SCA ---
+  sca:
+    name: SCA (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, worker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.9.0
+      - name: Audit (fails on direct dependencies only)
+        working-directory: services/${{ matrix.service }}
+        run: |
+          pip-audit --format json --output audit.json -r requirements.txt || true
+          python ../../scripts/sca_report.py < audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pip-audit-${{ matrix.service }}
+          path: services/${{ matrix.service }}/audit.json
+
+  # --------------------------------------------- build, scan, sign, attest --
+  build:
+    name: Build and sign (${{ matrix.service }})
+    needs: [test, sast, sca]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [web, api, worker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}
+          tags: |
+            type=sha,prefix=,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+      - name: Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: services/${{ matrix.service }}/Dockerfile
+          failure-threshold: warning
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: services/${{ matrix.service }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Trivy image scan (fails on HIGH/CRITICAL with a fix)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}@${{ steps.build.outputs.digest }}
+          format: sarif
+          output: trivy-${{ matrix.service }}.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-${{ matrix.service }}.sarif
+          category: trivy-${{ matrix.service }}
+      - name: SBOM (syft)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          artifact-name: ${{ matrix.service }}.cdx.json
+          output-file: ${{ matrix.service }}.cdx.json
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign the digest (keyless)
+        run: cosign sign --yes "${{ env.IMAGE_PREFIX }}/${{ matrix.service }}@${{ steps.build.outputs.digest }}"
+      - name: Prove the signature verifies
+        run: |
+          cosign verify "${{ env.IMAGE_PREFIX }}/${{ matrix.service }}@${{ steps.build.outputs.digest }}" \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yml@${{ github.ref }}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Remember the tag for the GitOps bump
+        run: echo "${{ steps.meta.outputs.version }}" > tag-${{ matrix.service }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tag-${{ matrix.service }}
+          path: tag-${{ matrix.service }}.txt
+
+  # ---------------------------------------------------------------- DAST ---
+  dast:
+    name: DAST (ZAP baseline against the api image)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run the api with a throwaway Redis on a private network
+        run: |
+          docker network create zapnet
+          docker run -d --name redis --network zapnet redis:7-alpine
+          docker run -d --name api --network zapnet \
+            -e ENVIRONMENT=ci -e WORK_ERROR_RATE=0 -e ADMIN_ENABLED=false \
+            -e REDIS_URL=redis://redis:6379/0 \
+            "${{ env.IMAGE_PREFIX }}/api:latest"
+          for i in $(seq 1 30); do
+            docker exec api python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz')" && break
+            sleep 2
+          done
+      - name: ZAP baseline (rules file keeps it reproducible)
+        run: |
+          mkdir -p zap-out
+          cp services/api/.zap/rules.tsv zap-out/rules.tsv
+          docker run --rm --network zapnet -v "$PWD/zap-out:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+            -t http://api:8080 -c rules.tsv -J zap.json -r zap.html -w zap.md || true
+      - name: Gate on high-risk findings only
+        run: python scripts/zap_gate.py zap-out/zap.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-report
+          path: zap-out/
+
+  # ------------------------------------------------------------ gitops -----
+  bump-gitops:
+    name: Bump image tags in agent-gitops
+    needs: [build, dast]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tag-*
+          merge-multiple: true
+          path: tags
+      - name: Check out the GitOps repo
+        uses: actions/checkout@v4
+        with:
+          repository: ahmed15-apt/agent-gitops
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+      - name: Set the tags in both environments
+        run: |
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          for service in web api worker; do
+            tag=$(cat "tags/tag-${service}.txt")
+            for env in dev prod; do
+              yq -i ".${service}.image.tag = \"${tag}\"" "gitops/environments/${env}/values.yaml"
+            done
+          done
+      - name: Commit and push (ArgoCD takes it from here)
+        run: |
+          cd gitops
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add environments
+          git diff --cached --quiet && echo "nothing to bump" && exit 0
+          git commit -m "chore: bump agent-platform images"
+          git push

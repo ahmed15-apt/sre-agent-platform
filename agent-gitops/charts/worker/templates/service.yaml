@@ -1,0 +1,2 @@
+{{- $ctx := dict "root" $ "values" .Values -}}
+{{- include "agent-lib.service" $ctx }}

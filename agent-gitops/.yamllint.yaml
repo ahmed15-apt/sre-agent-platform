@@ -1,0 +1,27 @@
+extends: default
+rules:
+  line-length:
+    max: 160
+    allow-non-breakable-words: true
+    allow-non-breakable-inline-mappings: true
+  truthy:
+    allowed-values: ["true", "false", "on"]
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  document-start: disable
+  braces:
+    max-spaces-inside: 1
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: false
+ignore: |
+  # Helm templates are Go templates, not YAML, until they are rendered.
+  # helm lint and kubeconform cover them, after rendering.
+  charts/*/templates/
+  rendered/
+  # Generated: the dashboard JSON is embedded as one long line per panel field.
+  observability/dashboards/configmap-*.yaml
+  .venv/
+  security/conftest/policy/*.rego

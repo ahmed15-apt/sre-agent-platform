@@ -1,0 +1,40 @@
+# Single-binary Loki with filesystem storage: the whole log store is one pod,
+# sized for a laptop. In a real cluster you would switch deploymentMode and
+# point storage at S3, but the query language and the labels stay the same.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-8"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: loki
+      targetRevision: 6.21.0
+      helm:
+        releaseName: loki
+        valueFiles:
+          - $values/logging/loki/values.yaml
+    - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m

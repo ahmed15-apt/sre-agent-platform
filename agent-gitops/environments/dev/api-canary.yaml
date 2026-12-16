@@ -1,0 +1,11 @@
+# The canary the VirtualServer splits traffic with: same chart, same image
+# repository, a different tag and a different release name. That is what a
+# canary is: not a different application, a different version of the same one.
+replicaCount: 1
+image:
+  tag: canary
+env:
+  ENVIRONMENT: dev
+  WORK_BASE_LATENCY_MS: "60"
+  WORK_ERROR_RATE: "0.02"
+  REDIS_URL: redis://redis:6379/0

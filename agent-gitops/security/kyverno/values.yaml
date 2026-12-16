@@ -1,0 +1,60 @@
+# Kyverno in its smallest useful shape: one replica per controller.
+# On a laptop it costs about 300 MiB; delete argocd/apps/30-kyverno.yaml and
+# 31-kyverno-policies.yaml if that is too much. The policies are still checked
+# in CI by conftest, so you lose admission-time enforcement, not the checks.
+crds:
+  install: true
+
+admissionController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+  container:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 384Mi
+
+backgroundController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+cleanupController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+reportsController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+features:
+  backgroundScan:
+    enabled: true
+  policyExceptions:
+    enabled: false

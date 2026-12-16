@@ -1,0 +1,48 @@
+# A second NetworkPolicy for this pod, and why it is a second one.
+#
+# NetworkPolicy is additive: a pod's allowed traffic is the union of every policy
+# that selects it. The shared library chart already writes the service's own
+# policy (DNS, Redis, ingress from the namespace). That policy does not know
+# about the diagnosis agent, and teaching a library chart about one service's
+# feature would be the wrong place to put it. So this file adds the two egress
+# rules the agent needs, and the union is what the kernel enforces.
+#
+# It does not loosen anything: nothing here allows ingress, and nothing allows
+# egress the agent did not already have.
+{{- $ctx := dict "root" $ "values" .Values -}}
+{{- if and .Values.diagnoseNetworkPolicy.enabled .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agent-lib.fullname" $ctx }}-diagnose-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-lib.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agent-lib.selectorLabels" $ctx | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    # The API server is not a pod, so no selector can match it. A CIDR is the
+    # only portable option; it is a value so it can be tightened per cluster.
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.diagnoseNetworkPolicy.apiServerCIDR }}
+      ports:
+        {{- range .Values.diagnoseNetworkPolicy.apiServerPorts }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    # Prometheus, for query_prometheus. Selector-based, so it follows the pod.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.diagnoseNetworkPolicy.prometheusNamespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.diagnoseNetworkPolicy.prometheusPodLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.diagnoseNetworkPolicy.prometheusPort }}
+{{- end }}

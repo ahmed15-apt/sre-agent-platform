@@ -1,0 +1,83 @@
+# Namespaces are the first security boundary. The two app namespaces enforce
+# the restricted Pod Security Standard, which means the API server itself
+# rejects a privileged or root pod before Kyverno is even consulted.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-prod
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Platform namespaces are deliberately NOT labelled restricted: node-exporter
+# needs hostNetwork and Falco needs a privileged DaemonSet. Enforcing restricted
+# here would break the monitoring stack, so the restriction is applied where it
+# belongs: to the workload namespaces.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kyverno
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: falco
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+---
+# A quota stops one runaway rollout from eating the laptop, and a LimitRange
+# gives every container a default request/limit so nothing can be scheduled
+# without one. Kyverno requires limits; this makes the default the easy path.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: agent-quota
+  namespace: agent-dev
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "4"
+    limits.memory: 4Gi
+    pods: "10"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: agent-defaults
+  namespace: agent-dev
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 250m
+        memory: 192Mi
+      defaultRequest:
+        cpu: 25m
+        memory: 64Mi
+      max:
+        cpu: "1"
+        memory: 512Mi

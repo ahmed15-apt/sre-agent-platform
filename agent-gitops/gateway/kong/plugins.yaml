@@ -1,0 +1,113 @@
+# Gateway-level policy. These are KongPlugin custom resources: Kong's own
+# configuration objects, applied by the Kong Ingress Controller, attached to a
+# route with the konghq.com/plugins annotation (see
+# charts/agent/templates/gateway.yaml).
+#
+# Why here and not in the app: rate limiting, API keys and JWT are the same for
+# every service behind the gateway. If each service implements them, each one
+# implements them differently.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: agent-rate-limit
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+plugin: rate-limiting
+config:
+  minute: 60
+  hour: 1000
+  policy: local
+  # If Redis is down, do not take the API down with it.
+  fault_tolerant: true
+  hide_client_headers: false
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: agent-key-auth
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+plugin: key-auth
+config:
+  key_names:
+    - apikey
+  hide_credentials: true
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: agent-jwt
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+plugin: jwt
+config:
+  header_names:
+    - Authorization
+  claims_to_verify:
+    - exp
+  # Reject a token whose algorithm is not on this list: this is the check that
+  # stops the "alg: none" class of JWT bug.
+  algorithms:
+    - HS256
+    - RS256
+---
+# Adds a request id at the edge so a client-side error report can be traced to
+# a log line in Loki. The app already honours an incoming x-request-id.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: agent-correlation-id
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+plugin: correlation-id
+config:
+  header_name: x-request-id
+  generator: uuid
+  echo_downstream: true
+---
+# A worked example of a consumer with an API key. The key itself is never in
+# git: create the Secret first.
+#
+#   kubectl -n agent-dev create secret generic agent-consumer-key \
+#     --from-literal=key="$(openssl rand -hex 24)"
+#   kubectl -n agent-dev get secret agent-consumer-key -o jsonpath='{.data.key}' | base64 -d
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: demo-consumer
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+  annotations:
+    kubernetes.io/ingress.class: kong
+username: demo-consumer
+credentials:
+  - agent-consumer-key
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongCredential
+metadata:
+  name: agent-consumer-key
+  namespace: agent-dev
+consumerRef: demo-consumer
+type: key-auth
+keyRef:
+  name: agent-consumer-key
+  key: key
+---
+# Kong's own metrics, in the same Prometheus. A gateway you cannot see is a
+# gateway you cannot operate.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: kong-prometheus
+  namespace: kong
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+    # The global label applies the plugin to every route Kong serves.
+    global: "true"
+plugin: prometheus

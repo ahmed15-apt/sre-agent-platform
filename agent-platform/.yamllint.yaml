@@ -1,0 +1,13 @@
+extends: default
+rules:
+  line-length:
+    max: 160
+    allow-non-breakable-words: true
+  truthy:
+    allowed-values: ["true", "false", "on"]
+  comments:
+    min-spaces-from-content: 1
+  document-start: disable
+ignore: |
+  .venv/
+  sbom/

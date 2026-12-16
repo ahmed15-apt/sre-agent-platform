@@ -1,0 +1,27 @@
+# The dashboard is a ConfigMap with the grafana_dashboard label. The Grafana
+# sidecar in kube-prometheus-stack picks it up within about a minute, from any
+# namespace, so a dashboard ships with the app it describes.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana-dashboards
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-7"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+    targetRevision: main
+    path: observability/dashboards
+    directory:
+      include: "configmap-*.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

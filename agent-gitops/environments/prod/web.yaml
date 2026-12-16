@@ -1,0 +1,14 @@
+# web, prod.
+replicaCount: 2
+image:
+  tag: prod
+env:
+  API_HOST: api
+  API_PORT: "80"
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+pdb:
+  enabled: true
+  minAvailable: 1

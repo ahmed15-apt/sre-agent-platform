@@ -1,0 +1,135 @@
+nameOverride: ""
+fullnameOverride: ""
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ahmed15-apt/agent-platform/worker
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  automount: false
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: ["ALL"]
+
+containerPort: 9100
+extraContainers: []
+
+service:
+  enabled: true
+  type: ClusterIP
+  port: 9100
+  portName: metrics
+
+secret:
+  existingSecret: ""
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 192Mi
+
+command: []
+args: []
+volumes: []
+volumeMounts: []
+terminationGracePeriodSeconds: 30
+preStopSleepSeconds: 5
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+podAntiAffinity:
+  enabled: true
+  topologyKey: kubernetes.io/hostname
+  weight: 100
+
+serviceMonitor:
+  enabled: true
+  port: metrics
+  path: /metrics
+  interval: 15s
+  scrapeTimeout: 10s
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: false
+  ingressFromNamespaces: [monitoring]
+  extraIngressPorts: []
+  egress:
+    allowDNS: true
+    toPods:
+      - selector:
+          app.kubernetes.io/name: redis
+        ports:
+          - protocol: TCP
+            port: 6379
+
+# --- service specifics -----------------------------------------------------
+# The worker has two ports: metrics (scraped) and health (probed).
+extraPorts:
+  - name: health
+    containerPort: 8081
+    protocol: TCP
+
+probes:
+  startup:
+    enabled: true
+    path: /healthz
+    port: 8081
+    failureThreshold: 30
+    periodSeconds: 2
+  liveness:
+    enabled: true
+    path: /healthz
+    port: 8081
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    path: /readyz
+    port: 8081
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 2
+
+# No HPA by default: a worker scales on queue depth, not on CPU, and this
+# project does not ship a queue-depth autoscaler (KEDA would be the next step).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 2
+  targetCPUUtilizationPercentage: 80
+
+env:
+  ENVIRONMENT: dev
+  LOG_LEVEL: info
+  REDIS_URL: redis://redis:6379/0
+  QUEUE_KEY: jobs
+  WORKER_PROCESS_MS: "250"
+  WORKER_ERROR_RATE: "0.02"

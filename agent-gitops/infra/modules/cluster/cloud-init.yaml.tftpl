@@ -1,0 +1,25 @@
+#cloud-config
+# First boot of the VPS: install k3s and nothing else. Everything above the
+# cluster (ArgoCD, Helm, policies) is GitOps, so it does not belong here.
+package_update: true
+package_upgrade: false
+packages:
+  - curl
+  - ca-certificates
+  - qemu-guest-agent
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0644"
+    content: |
+      write-kubeconfig-mode: "0644"
+      # Reach the API by the server's public name as well as its IP.
+      tls-san:
+        - ${cluster}
+
+runcmd:
+  - systemctl enable --now qemu-guest-agent
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" INSTALL_K3S_EXEC="server" sh -
+  - until kubectl get nodes; do sleep 5; done
+
+final_message: "k3s ${k3s_version} is up after $UPTIME seconds"

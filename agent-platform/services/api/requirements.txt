@@ -1,0 +1,8 @@
+fastapi==0.162.5
+uvicorn[standard]==0.54.0
+prometheus-client==0.26.0
+httpx==0.29.0
+redis==8.1.0
+# Imported directly by app/diagnose/models.py for the diagnosis contract.
+# Already a fastapi dependency; pinned here because we import it ourselves.
+pydantic==2.14.4

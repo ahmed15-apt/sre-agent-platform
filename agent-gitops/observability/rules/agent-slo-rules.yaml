@@ -1,0 +1,346 @@
+# SLO definitions and multi-window, multi-burn-rate alerts.
+#
+# The service has two SLIs:
+#   availability  share of /work requests that did NOT return 5xx    (target 99.5% / 30d)
+#   latency       share of /work requests answered in under 300 ms   (target 95% / 30d)
+#
+# Error budget: 100% - 99.5% = 0.5% of 30 days = 3h 36m of full failure, per
+# 30-day window. The budget is not a target, it is permission to take risk.
+#
+# Burn rate = how fast you are spending it. Burn rate 1 spends exactly the
+# budget over the window; 14.4 spends 2% of it in one hour.
+#
+# Every alert below requires a LONG window and a SHORT window to both breach.
+# The long window makes the alert precise (a single blip cannot fire it); the
+# short window makes it reset quickly once the incident is over, instead of
+# keeping the pager open for the whole long window.
+#
+# Route filter: only /work counts. Probes and /metrics are deliberately
+# excluded, because a failed readiness probe is not a user-visible error.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agent-slo
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: agent-platform
+spec:
+  groups:
+    - name: agent-slo-recording
+      interval: 30s
+      rules:
+        # Availability SLI over 5m: 1.0 is perfect, 0.995 is the objective.
+        - record: slo:agent_availability:ratio_rate_5m
+          expr: |
+            sum by (namespace) (rate(http_requests_total{route="/work",status!~"5.."}[5m]))
+            /
+            sum by (namespace) (rate(http_requests_total{route="/work"}[5m]))
+        # The complement: the fraction that burned budget.
+        - record: slo:agent_error:ratio_rate_5m
+          expr: |
+            1 - slo:agent_availability:ratio_rate_5m
+        # Burn rate = error ratio / (1 - objective).
+        - record: slo:agent_availability:burn_rate_5m
+          expr: |
+            slo:agent_error:ratio_rate_5m / (1 - 0.995)
+        # Latency SLI over 5m: share of requests faster than 300 ms.
+        - record: slo:agent_latency:ratio_rate_5m
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_bucket{route="/work",le="0.3"}[5m]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{route="/work"}[5m]))
+        - record: slo:agent_latency:burn_rate_5m
+          expr: |
+            (1 - slo:agent_latency:ratio_rate_5m) / (1 - 0.95)
+        # Availability SLI over 30m: 1.0 is perfect, 0.995 is the objective.
+        - record: slo:agent_availability:ratio_rate_30m
+          expr: |
+            sum by (namespace) (rate(http_requests_total{route="/work",status!~"5.."}[30m]))
+            /
+            sum by (namespace) (rate(http_requests_total{route="/work"}[30m]))
+        # The complement: the fraction that burned budget.
+        - record: slo:agent_error:ratio_rate_30m
+          expr: |
+            1 - slo:agent_availability:ratio_rate_30m
+        # Burn rate = error ratio / (1 - objective).
+        - record: slo:agent_availability:burn_rate_30m
+          expr: |
+            slo:agent_error:ratio_rate_30m / (1 - 0.995)
+        # Latency SLI over 30m: share of requests faster than 300 ms.
+        - record: slo:agent_latency:ratio_rate_30m
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_bucket{route="/work",le="0.3"}[30m]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{route="/work"}[30m]))
+        - record: slo:agent_latency:burn_rate_30m
+          expr: |
+            (1 - slo:agent_latency:ratio_rate_30m) / (1 - 0.95)
+        # Availability SLI over 1h: 1.0 is perfect, 0.995 is the objective.
+        - record: slo:agent_availability:ratio_rate_1h
+          expr: |
+            sum by (namespace) (rate(http_requests_total{route="/work",status!~"5.."}[1h]))
+            /
+            sum by (namespace) (rate(http_requests_total{route="/work"}[1h]))
+        # The complement: the fraction that burned budget.
+        - record: slo:agent_error:ratio_rate_1h
+          expr: |
+            1 - slo:agent_availability:ratio_rate_1h
+        # Burn rate = error ratio / (1 - objective).
+        - record: slo:agent_availability:burn_rate_1h
+          expr: |
+            slo:agent_error:ratio_rate_1h / (1 - 0.995)
+        # Latency SLI over 1h: share of requests faster than 300 ms.
+        - record: slo:agent_latency:ratio_rate_1h
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_bucket{route="/work",le="0.3"}[1h]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{route="/work"}[1h]))
+        - record: slo:agent_latency:burn_rate_1h
+          expr: |
+            (1 - slo:agent_latency:ratio_rate_1h) / (1 - 0.95)
+        # Availability SLI over 6h: 1.0 is perfect, 0.995 is the objective.
+        - record: slo:agent_availability:ratio_rate_6h
+          expr: |
+            sum by (namespace) (rate(http_requests_total{route="/work",status!~"5.."}[6h]))
+            /
+            sum by (namespace) (rate(http_requests_total{route="/work"}[6h]))
+        # The complement: the fraction that burned budget.
+        - record: slo:agent_error:ratio_rate_6h
+          expr: |
+            1 - slo:agent_availability:ratio_rate_6h
+        # Burn rate = error ratio / (1 - objective).
+        - record: slo:agent_availability:burn_rate_6h
+          expr: |
+            slo:agent_error:ratio_rate_6h / (1 - 0.995)
+        # Latency SLI over 6h: share of requests faster than 300 ms.
+        - record: slo:agent_latency:ratio_rate_6h
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_bucket{route="/work",le="0.3"}[6h]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{route="/work"}[6h]))
+        - record: slo:agent_latency:burn_rate_6h
+          expr: |
+            (1 - slo:agent_latency:ratio_rate_6h) / (1 - 0.95)
+        # Availability SLI over 3d: 1.0 is perfect, 0.995 is the objective.
+        - record: slo:agent_availability:ratio_rate_3d
+          expr: |
+            sum by (namespace) (rate(http_requests_total{route="/work",status!~"5.."}[3d]))
+            /
+            sum by (namespace) (rate(http_requests_total{route="/work"}[3d]))
+        # The complement: the fraction that burned budget.
+        - record: slo:agent_error:ratio_rate_3d
+          expr: |
+            1 - slo:agent_availability:ratio_rate_3d
+        # Burn rate = error ratio / (1 - objective).
+        - record: slo:agent_availability:burn_rate_3d
+          expr: |
+            slo:agent_error:ratio_rate_3d / (1 - 0.995)
+        # Latency SLI over 3d: share of requests faster than 300 ms.
+        - record: slo:agent_latency:ratio_rate_3d
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_bucket{route="/work",le="0.3"}[3d]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{route="/work"}[3d]))
+        - record: slo:agent_latency:burn_rate_3d
+          expr: |
+            (1 - slo:agent_latency:ratio_rate_3d) / (1 - 0.95)
+        # Traffic, for the dashboard and for the no-traffic alert.
+        - record: slo:agent_traffic:requests_per_second_5m
+          expr: |
+            sum by (namespace) (rate(http_requests_total{route="/work"}[5m]))
+        # Error budget remaining, 1.0 = untouched, 0 = exhausted, negative = over.
+        # 30d needs 30d of retention; on the laptop Prometheus keeps 6h, so the
+        # 1d version is the one that fills in immediately.
+        - record: slo:agent_availability:error_budget_remaining_1d
+          expr: |
+            1 - (
+              sum by (namespace) (increase(http_requests_total{route="/work",status=~"5.."}[1d]))
+              /
+              (0.005 * sum by (namespace) (increase(http_requests_total{route="/work"}[1d])))
+            )
+        - record: slo:agent_availability:error_budget_remaining_30d
+          expr: |
+            1 - (
+              sum by (namespace) (increase(http_requests_total{route="/work",status=~"5.."}[30d]))
+              /
+              (0.005 * sum by (namespace) (increase(http_requests_total{route="/work"}[30d])))
+            )
+
+    - name: agent-slo-alerts
+      rules:
+        - alert: AgentAvailabilityBurnRateCritical
+          expr: |
+            slo:agent_availability:burn_rate_1h > 14.4
+            and
+            slo:agent_availability:burn_rate_5m > 14.4
+          for: 2m
+          labels:
+            severity: critical
+            slo: agent-availability
+          annotations:
+            summary: "2% of the 30-day error budget burned in 1 hour"
+            description: >-
+              Page. At this rate the whole budget is gone in about 2 days.
+              Check recent deploys first:
+              `kubectl -n {{ $labels.namespace }} rollout history deploy`.
+              Namespace {{ $labels.namespace }}, burn rate
+              {{ printf "%.1f" $value }}x (objective 99.5% over 30d).
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+        - alert: AgentAvailabilityBurnRateHigh
+          expr: |
+            slo:agent_availability:burn_rate_6h > 6
+            and
+            slo:agent_availability:burn_rate_30m > 6
+          for: 15m
+          labels:
+            severity: critical
+            slo: agent-availability
+          annotations:
+            summary: "5% of the 30-day error budget burned in 6 hours"
+            description: >-
+              Page. Slower than the 1h burn but still 6x the sustainable rate. Namespace {{ $labels.namespace }}, burn rate
+              {{ printf "%.1f" $value }}x (objective 99.5% over 30d).
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+        - alert: AgentAvailabilityBurnRateSlow
+          expr: |
+            slo:agent_availability:burn_rate_3d > 1
+            and
+            slo:agent_availability:burn_rate_6h > 1
+          for: 1h
+          labels:
+            severity: warning
+            slo: agent-availability
+          annotations:
+            summary: "10% of the 30-day error budget burned in 3 days"
+            description: >-
+              Ticket, not a page. This is the alert that catches slow rot nobody noticed. Namespace {{ $labels.namespace }}, burn rate
+              {{ printf "%.1f" $value }}x (objective 99.5% over 30d).
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+        - alert: AgentLatencyBurnRateCritical
+          expr: |
+            slo:agent_latency:burn_rate_1h > 14.4
+            and
+            slo:agent_latency:burn_rate_5m > 14.4
+          for: 10m
+          labels:
+            severity: warning
+            slo: agent-latency
+          annotations:
+            summary: "Latency objective burning fast: under 95% of /work requests are under 300 ms"
+            description: >-
+              The service is still up, so this is not an outage, it is a
+              degradation. Look at CPU throttling first:
+              rate(container_cpu_cfs_throttled_periods_total[5m]).
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+
+        - alert: AgentErrorBudgetExhausted
+          expr: slo:agent_availability:error_budget_remaining_30d < 0
+          for: 10m
+          labels:
+            severity: critical
+            slo: agent-availability
+          annotations:
+            summary: "30-day error budget is spent"
+            description: >-
+              Freeze feature work on this service and spend the time on
+              reliability until the budget is back above zero. That is the
+              whole point of having a budget: it decides, so nobody argues.
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+
+        - alert: AgentDown
+          expr: max by (namespace) (up{namespace=~"agent-.*"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+            slo: none
+          annotations:
+            summary: "No agent-service pod is being scraped in {{ $labels.namespace }}"
+            description: >-
+              Every target is down. This is the alert that does not need an SLO:
+              the scrape itself failed.
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+
+        - alert: AgentNoTraffic
+          expr: sum by (namespace) (rate(http_requests_total{route="/work"}[10m])) == 0
+          for: 30m
+          labels:
+            severity: warning
+            slo: none
+          annotations:
+            summary: "No business traffic in {{ $labels.namespace }} for 30 minutes"
+            description: >-
+              An SLI with no traffic is 100% healthy and completely meaningless.
+              If traffic stopped because the load generator stopped, the green
+              dashboard is lying to you.
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+
+    # ---------------------------------------------------------------------
+    # The worker's SLO. It has no request rate, so freshness is the SLI:
+    # "is the queue being drained?" A worker can be up, healthy and useless.
+    # ---------------------------------------------------------------------
+    - name: worker-slo-recording
+      interval: 30s
+      rules:
+        - record: slo:worker_queue_depth:avg_5m
+          expr: avg(worker_queue_depth) by (namespace)
+        # 1.0 while the queue is under 50, 0.0 while it is over. Averaged over
+        # the window, this is the share of time we were keeping up.
+        - record: slo:worker_queue_fresh:ratio_rate_5m
+          expr: avg_over_time((worker_queue_depth < 50)[5m:])
+        - record: slo:worker_queue_fresh:burn_rate_5m
+          expr: (1 - slo:worker_queue_fresh:ratio_rate_5m) / (1 - 0.99)
+        - record: slo:worker_jobs:rate_5m
+          expr: sum by (namespace) (rate(worker_jobs_processed_total{outcome="success"}[5m]))
+        - record: slo:worker_errors:ratio_rate_5m
+          expr: |
+            sum by (namespace) (rate(worker_jobs_processed_total{outcome="error"}[5m]))
+            /
+            sum by (namespace) (rate(worker_jobs_processed_total[5m]))
+
+    - name: worker-slo-alerts
+      rules:
+        - alert: WorkerQueueBacklog
+          expr: slo:worker_queue_depth:avg_5m > 100
+          for: 10m
+          labels:
+            severity: warning
+            slo: worker-freshness
+          annotations:
+            summary: "Worker queue is backing up ({{ $value }} jobs waiting)"
+            description: >-
+              The queue is growing faster than it drains. Check the worker's
+              error rate first, then whether the replicas are CPU throttled.
+              A queue that is deep and flat is fine; one that keeps climbing is
+              not, and this alert waits ten minutes to tell the difference.
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+
+        - alert: WorkerNotProcessing
+          expr: |
+            sum by (namespace) (rate(worker_jobs_processed_total{outcome="success"}[10m])) == 0
+            and
+            slo:worker_queue_depth:avg_5m > 0
+          for: 10m
+          labels:
+            severity: critical
+            slo: worker-freshness
+          annotations:
+            summary: "Worker has stopped processing but the queue is not empty"
+            description: >-
+              Redis works (otherwise the worker would be unready) and jobs are
+              arriving, but nothing is coming out. Look for a stuck loop, a
+              poison message, or a worker that is alive but blocked.
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md
+
+        - alert: WorkerFreshnessBurnRate
+          expr: slo:worker_queue_fresh:burn_rate_5m > 14.4
+          for: 10m
+          labels:
+            severity: warning
+            slo: worker-freshness
+          annotations:
+            summary: "Queue freshness objective is burning fast"
+            description: >-
+              99% of the time the queue should be under 50 jobs. It is not, and
+              at this rate the budget is gone in hours.
+            runbook_url: https://github.com/ahmed15-apt/agent-gitops/blob/main/docs/RUNBOOK.md

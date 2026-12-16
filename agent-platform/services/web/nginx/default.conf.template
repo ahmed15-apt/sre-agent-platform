@@ -1,0 +1,53 @@
+# Rendered by the nginx image's envsubst step at container start:
+#   API_HOST, API_PORT
+# The browser calls /api/..., nginx forwards it to the api service. One origin,
+# so no CORS, and the API is not exposed directly to the internet.
+server {
+    listen 8080;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Cheap liveness: a static file, no upstream involved.
+    location = /healthz {
+        access_log off;
+        add_header Content-Type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Readiness: this tier is only useful if it can reach the API.
+    location = /readyz {
+        access_log off;
+        proxy_pass http://${API_HOST}:${API_PORT}/readyz;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 2s;
+    }
+
+    location /api/ {
+        proxy_pass http://${API_HOST}:${API_PORT}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 10s;
+    }
+
+    # The Swagger UI at /api/docs fetches its spec from /openapi.json on the same
+    # origin, so that one extra path needs proxying or the docs page loads empty.
+    location = /openapi.json {
+        proxy_pass http://${API_HOST}:${API_PORT}/openapi.json;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 5s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Never proxy these to the API from the edge: metrics are internal.
+    location = /api/metrics {
+        return 403;
+    }
+}

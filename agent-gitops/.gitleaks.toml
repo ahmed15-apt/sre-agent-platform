@@ -1,0 +1,16 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documentation and example values only"
+paths = [
+  '''.*\.md$''',
+  '''.*\.example$''',
+  '''security/conftest/examples/.*''',
+]
+regexes = [
+  '''changeme''',
+  '''example\.com''',
+  '''REPLACE-ME''',
+  '''admin''',
+]

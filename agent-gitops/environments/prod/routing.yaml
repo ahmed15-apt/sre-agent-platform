@@ -1,0 +1,14 @@
+ingress:
+  enabled: true
+  className: traefik
+  host: agent.localhost
+gateway:
+  enabled: true
+  className: kong
+  host: agent.localhost
+  apiHostname: api.localhost
+  plugins:
+    - agent-rate-limit
+    - agent-jwt
+    - agent-key-auth
+    - agent-correlation-id

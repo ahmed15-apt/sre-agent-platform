@@ -1,0 +1,42 @@
+# Kong as the API gateway layer: the thing that terminates client traffic and
+# applies rate limits, API keys and JWT validation before a request ever
+# reaches the app. Traefik (the Ingress above) stays as the simple path.
+#
+# Optional: it is about 400-500 MiB. Delete argocd/apps/60-kong.yaml and
+# 61-kong-plugins.yaml if that is too much for the laptop; the Gateway API
+# objects and the KongPlugin manifests stay in git either way.
+gateway:
+  # ClusterIP on a laptop: reach it with
+  #   kubectl -n kong port-forward svc/kong-gateway-proxy 8000:80
+  # and send Host: api.dev.localhost. On a cloud cluster use LoadBalancer.
+  proxy:
+    type: ClusterIP
+  admin:
+    enabled: true
+    type: ClusterIP
+  env:
+    database: "off"          # DB-less: config comes from the controller
+    plugins: "bundled"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+controller:
+  ingressController:
+    # The chart can install the CRDs, but we install Gateway API CRDs in
+    # bootstrap/02 so the order is explicit and visible.
+    installCRDs: false
+    env:
+      # Kong's own metrics, scraped by the ServiceMonitor in this folder.
+      feature_gates: "GatewayAPI=true,FillIDs=true"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

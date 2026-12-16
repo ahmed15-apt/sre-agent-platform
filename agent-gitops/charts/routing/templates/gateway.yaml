@@ -1,0 +1,86 @@
+{{- if .Values.gateway.enabled }}
+# Gateway API: the same split, expressed as a listener plus routes. Needs the
+# Gateway API CRDs (bootstrap/02) and a controller that implements them (Kong).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: platform
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: {{ .Values.gateway.host | quote }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: http-api
+      protocol: HTTP
+      port: 80
+      hostname: {{ .Values.gateway.apiHostname | quote }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+spec:
+  parentRefs:
+    - name: platform
+      sectionName: http
+  hostnames:
+    - {{ .Values.gateway.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.backends.web.path }}
+      backendRefs:
+        - name: {{ .Values.backends.web.service }}
+          port: {{ .Values.backends.web.port }}
+      timeouts:
+        request: 10s
+        backendRequest: 5s
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+  annotations:
+    {{- with .Values.gateway.plugins }}
+    konghq.com/plugins: {{ join "," . | quote }}
+    {{- end }}
+spec:
+  parentRefs:
+    - name: platform
+      sectionName: http-api
+  hostnames:
+    - {{ .Values.gateway.apiHostname | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.backends.api.path }}
+      # Strip /api before forwarding: the API does not know it is mounted there.
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: {{ .Values.backends.api.service }}
+          port: {{ .Values.backends.api.port }}
+      timeouts:
+        request: 10s
+        backendRequest: 5s
+{{- end }}

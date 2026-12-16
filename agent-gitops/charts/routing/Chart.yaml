@@ -1,0 +1,10 @@
+apiVersion: v2
+name: routing
+description: >-
+  Edge routing for agent-platform: one Ingress and one Gateway, both splitting
+  "/" to web and "/api" to api. Routing lives in its own chart because it spans
+  services: it is the only object that knows all of them.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"

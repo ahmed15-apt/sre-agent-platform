@@ -1,0 +1,41 @@
+# Optional: delete this file and 31-kyverno-policies.yaml for a lighter
+# cluster. The policies are still validated in CI (conftest + kubeconform),
+# so removing Kyverno loses the admission-time enforcement, not the checks.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://kyverno.github.io/kyverno
+      chart: kyverno
+      targetRevision: 3.3.7
+      helm:
+        releaseName: kyverno
+        valueFiles:
+          - $values/security/kyverno/values.yaml
+    - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m

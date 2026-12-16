@@ -1,0 +1,48 @@
+---
+# Deny by default, then open exactly what the platform needs. If you cannot
+# name why a port is open, it should not be open.
+- name: Install ufw
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Set the default policy
+  community.general.ufw:
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Allow SSH, rate limited
+  community.general.ufw:
+    rule: limit
+    port: "22"
+    proto: tcp
+
+- name: Allow HTTP and HTTPS
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - "80"
+    - "443"
+
+# The Kubernetes API. k3s defaults to 6443; the kubelet and flannel ports stay
+# closed to the internet and are only needed between nodes, which a single-node
+# cluster does not have.
+- name: Allow the Kubernetes API from the admin networks only
+  community.general.ufw:
+    rule: allow
+    port: "6443"
+    proto: tcp
+    from_ip: "{{ item }}"
+  loop: "{{ admin_cidrs }}"
+
+- name: Enable the firewall
+  community.general.ufw:
+    state: enabled
+    logging: low

@@ -1,0 +1,32 @@
+# The second CRD: a route that lives in its own object, owned by whoever owns
+# that part of the API. The VirtualServer delegates /v2 to this.
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServerRoute
+metadata:
+  name: platform-v2-route
+  namespace: agent-dev
+  labels:
+    app.kubernetes.io/part-of: agent-platform
+spec:
+  host: agent.dev.localhost
+  upstreams:
+    - name: api
+      service: api
+      port: 80
+    - name: api-canary
+      service: api-canary
+      port: 80
+  subroutes:
+    # A 50/50 split for the new version, which is how you find out whether it
+    # survives real traffic before you move the rest of it.
+    - path: /v2/work
+      splits:
+        - weight: 50
+          action:
+            pass: api
+        - weight: 50
+          action:
+            pass: api-canary
+    - path: /v2/health
+      action:
+        pass: api

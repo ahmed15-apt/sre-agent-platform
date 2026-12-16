@@ -1,0 +1,23 @@
+# Terraform
+infra/.terraform/
+infra/.terraform.lock.hcl
+infra/terraform.tfstate
+infra/terraform.tfstate.backup
+infra/backend.tf
+infra/terraform.tfvars
+*.tfplan
+
+# Ansible
+ansible/inventory.ini
+ansible/*.retry
+ansible/.ansible/
+
+# Local render output
+rendered/
+*.rendered.yaml
+/tmp/
+
+# Editor and OS
+.DS_Store
+.idea/
+.vscode/

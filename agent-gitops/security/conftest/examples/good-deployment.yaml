@@ -1,0 +1,46 @@
+# A manifest that satisfies every policy. Kept next to the policy so the rules
+# have a worked example, and so a change that breaks the rules is obvious.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example-good
+  namespace: agent-dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: example-good
+  template:
+    metadata:
+      labels:
+        app: example-good
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ghcr.io/ahmed15-apt/agent-service:1.2.3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080

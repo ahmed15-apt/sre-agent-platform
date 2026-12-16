@@ -1,0 +1,9 @@
+# The canary in prod gets one replica and no autoscaling: it must not be able to
+# absorb a real share of traffic by accident.
+replicaCount: 1
+image:
+  tag: canary
+env:
+  ENVIRONMENT: prod
+  ADMIN_ENABLED: "false"
+  REDIS_URL: redis://redis:6379/0

@@ -1,0 +1,7 @@
+# web, dev.
+replicaCount: 1
+image:
+  tag: dev
+env:
+  API_HOST: api
+  API_PORT: "80"

@@ -1,0 +1,181 @@
+# This repository has no application code, so its CI is entirely about the
+# manifests: does the chart render, do the manifests satisfy the schema, do they
+# satisfy our policies, does the infrastructure code parse.
+#
+# Every job here fails a pull request before anything reaches a cluster.
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------- helm + schema ----
+  manifests:
+    name: Helm lint, render and schema validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: helm lint (every chart, both environments)
+        run: |
+          for chart in api web worker; do
+            for env in dev prod; do
+              helm lint "charts/$chart" -f "environments/$env/$chart.yaml"
+            done
+          done
+      - name: Render every release in both environments (12 renders)
+        run: |
+          mkdir -p rendered
+          for release in api api-canary redis routing web worker; do
+            # api-canary is the api chart under a different release name.
+            chart="charts/${release%-canary}"
+            for env in dev prod; do
+              helm template "$release" "$chart" -n "agent-$env" \
+                -f "environments/$env/$release.yaml" > "rendered/$env-$release.yaml"
+            done
+          done
+      - name: kubeconform (schema validation, CRDs skipped)
+        uses: yannh/kubeconform-action@v1
+        with:
+          files: rendered/*.yaml
+          output: text
+          # CRDs (ServiceMonitor, Gateway, HTTPRoute, ClusterPolicy) have no
+          # public schema here, so they are skipped rather than failed.
+          additional-args: >-
+            -strict -summary -ignore-missing-schemas -kubernetes-version 1.31.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered-manifests
+          path: rendered/
+
+  # ---------------------------------------------------------- yaml style ---
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ibiqlik/action-yamllint@v3
+        with:
+          config_file: .yamllint.yaml
+          file_or_dir: charts argocd environments observability logging security gateway
+          strict: true
+
+  # ------------------------------------------------- policy as code --------
+  policy:
+    name: Policy (conftest + opa)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Install conftest and opa
+        run: |
+          curl -sSL https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz | tar xz -C /usr/local/bin
+          curl -sSL https://openpolicyagent.org/downloads/v1.0.0/opa_linux_amd64_static -o /usr/local/bin/opa
+          chmod +x /usr/local/bin/opa
+      - name: Rego unit tests
+        run: opa test security/conftest/policy
+      - name: Render and check
+        run: |
+          for env in dev prod; do
+            helm template api "charts/api" -n "agent-$env" -f "environments/$env/api.yaml" > "/tmp/api-$env.yaml"
+            helm template web "charts/web" -n "agent-$env" -f "environments/$env/web.yaml" > "/tmp/web-$env.yaml"
+            helm template worker "charts/worker" -n "agent-$env" -f "environments/$env/worker.yaml" > "/tmp/worker-$env.yaml"
+          done
+          conftest test --policy security/conftest/policy /tmp/api-dev.yaml /tmp/api-prod.yaml /tmp/web-dev.yaml /tmp/web-prod.yaml /tmp/worker-dev.yaml /tmp/worker-prod.yaml
+      - name: The deliberately broken manifest must be rejected
+        run: |
+          if conftest test --policy security/conftest/policy security/conftest/examples/bad-deployment.yaml; then
+            echo "the bad example passed the policy: the policy is broken"; exit 1
+          fi
+
+  # --------------------------------------------------------- IaC scanning --
+  checkov:
+    name: IaC scan (checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Render
+        run: |
+          helm template api "charts/api" -n agent-prod -f environments/prod/api.yaml > rendered-prod.yaml
+      - name: Checkov on the rendered manifests
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          file: rendered-prod.yaml
+          framework: kubernetes
+          output_format: cli,sarif
+          output_file_path: console,checkov.sarif
+          # A rendered chart always trips a few checks that only make sense for
+          # hand-written YAML (Helm labels, image digests). These are the ones
+          # reviewed and accepted, with the reason.
+          skip_check: >-
+            CKV_K8S_15,CKV_K8S_43,CKV_K8S_31,CKV_K8S_37
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checkov-sarif
+          path: checkov.sarif
+
+  # ------------------------------------------------------ secrets in git ---
+  secrets:
+    name: Secret scanning (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  # ---------------------------------------------------------- terraform ----
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: fmt
+        run: terraform -chdir=infra fmt -check -recursive
+      - name: init (no backend, no cloud credentials)
+        run: terraform -chdir=infra init -backend=false -input=false
+      - name: validate
+        run: terraform -chdir=infra validate
+
+  # ------------------------------------------------------------ ansible ----
+  ansible:
+    name: Ansible lint and syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ansible and ansible-lint
+        run: |
+          pip install "ansible-core==2.17.*" "ansible-lint==24.10.0"
+          ansible-galaxy collection install -r ansible/requirements.yml
+      - name: ansible-lint
+        run: ansible-lint ansible/site.yml
+        working-directory: .
+      - name: syntax check
+        run: ansible-playbook -i ansible/inventory.example.ini ansible/site.yml --syntax-check

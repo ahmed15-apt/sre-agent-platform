@@ -1,0 +1,48 @@
+# Custom Semgrep rules for this service. CI also runs the community ruleset
+# (--config p/python); these add the handful of things that matter here.
+rules:
+  - id: no-eval-or-exec
+    languages: [python]
+    severity: ERROR
+    message: eval/exec on untrusted input is remote code execution. Parse instead.
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: shell=True with interpolated input is command injection. Pass a list.
+    patterns:
+      - pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: fastapi-debug-true
+    languages: [python]
+    severity: WARNING
+    message: Debug mode leaks stack traces to clients.
+    pattern: FastAPI(..., debug=True, ...)
+
+  - id: hardcoded-credential
+    languages: [python]
+    severity: ERROR
+    message: Credential literal in source. Read it from the environment or a Secret.
+    patterns:
+      - pattern: $KEY = "$VALUE"
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: (?i).*(password|passwd|secret|token|api_key|apikey).*
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: ^(?!.*(changeme|placeholder|example|dummy|test)).+$
+
+  - id: requests-without-timeout
+    languages: [python]
+    severity: WARNING
+    message: Every outbound HTTP call needs a timeout, or a hung dependency hangs the service.
+    patterns:
+      - pattern-either:
+          - pattern: httpx.$METHOD(...)
+          - pattern: requests.$METHOD(...)
+      - pattern-not: httpx.$METHOD(..., timeout=..., ...)
+      - pattern-not: requests.$METHOD(..., timeout=..., ...)

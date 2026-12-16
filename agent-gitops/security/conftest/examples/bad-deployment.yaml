@@ -1,0 +1,20 @@
+# Deliberately wrong in every way the policy cares about: root, writable
+# rootfs, latest tag, no limits, no probes. CI asserts this file is rejected.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example-bad
+  namespace: agent-dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: example-bad
+  template:
+    metadata:
+      labels:
+        app: example-bad
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/ahmed15-apt/agent-service:latest

@@ -1,0 +1,41 @@
+# Runtime security. Optional and the most likely thing to fail on a laptop:
+# Falco needs a kernel driver or eBPF access, which a k3d cluster inside
+# Docker on macOS cannot always give it. On Linux it works.
+# Delete this file if the pod never becomes Ready.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: falco
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://falcosecurity.github.io/charts
+      chart: falco
+      targetRevision: 4.20.0
+      helm:
+        releaseName: falco
+        valueFiles:
+          - $values/security/falco/values.yaml
+    - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: falco
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

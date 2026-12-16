@@ -1,0 +1,24 @@
+# Namespaces carry the Pod Security Standards labels, so the restricted
+# profile is enforced by the API server, not only by Kyverno.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: namespaces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+    targetRevision: main
+    path: security/namespaces
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

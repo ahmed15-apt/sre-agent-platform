@@ -1,0 +1,40 @@
+# Optional. Kong Gateway + Kong Ingress Controller. Needs the Gateway API CRDs
+# (bootstrap/02) because it serves the HTTPRoute in charts/agent.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kong
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.konghq.com
+      chart: ingress
+      targetRevision: 0.19.0
+      helm:
+        releaseName: kong
+        valueFiles:
+          - $values/gateway/kong/values.yaml
+    - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kong
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,3 @@
+# redis, dev. Defaults from the chart; listed so the file exists and the
+# ApplicationSet has something to point at.
+replicaCount: 1

@@ -1,0 +1,194 @@
+nameOverride: ""
+fullnameOverride: ""
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ahmed15-apt/agent-platform/api
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  # The diagnosis agent is the only workload here that talks to the Kubernetes
+  # API, so it is the only one that gets a token. It still has no write verbs:
+  # see rbac.yaml and app/diagnose/tools.py.
+  automount: true
+  name: ""
+  # Read by the conftest policy: a token is only allowed on a ServiceAccount that
+  # declares it, and the Role it binds is checked for write verbs separately.
+  annotations:
+    agent-platform.io/read-only-rbac: "true"
+
+# Same declaration on the pod template. Together they are the single, greppable
+# exception to "no service account token" in this repo.
+podAnnotations:
+  agent-platform.io/read-only-rbac: "true"
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: ["ALL"]
+
+containerPort: 8080
+extraPorts: []
+extraContainers: []
+
+service:
+  enabled: true
+  type: ClusterIP
+  port: 80
+  portName: http
+
+secret:
+  existingSecret: ""
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 192Mi
+
+probes:
+  startup:
+    enabled: true
+    path: /healthz
+    failureThreshold: 30
+    periodSeconds: 2
+  liveness:
+    enabled: true
+    path: /healthz
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    path: /readyz
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 2
+
+command: []
+args: []
+terminationGracePeriodSeconds: 30
+preStopSleepSeconds: 5
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+podAntiAffinity:
+  enabled: true
+  topologyKey: kubernetes.io/hostname
+  weight: 100
+
+serviceMonitor:
+  enabled: true
+  port: http
+  path: /metrics
+  interval: 15s
+  scrapeTimeout: 10s
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: true
+  ingressFromNamespaces: [kube-system, monitoring, kong]
+  extraIngressPorts: []
+  egress:
+    allowDNS: true
+    toPods:
+      - selector:
+          app.kubernetes.io/name: redis
+        ports:
+          - protocol: TCP
+            port: 6379
+
+# --- read-only diagnosis agent (POST /diagnose) ----------------------------
+# The Role is the first of two independent layers; the closed tool allowlist in
+# app/diagnose/tools.py is the second. Neither one grants a write verb.
+rbac:
+  create: true
+
+# The shared library chart builds the service's own NetworkPolicy (DNS, Redis,
+# same-namespace ingress). This block adds a second policy, because Kubernetes
+# unions policies: egress to the API server and to Prometheus has to be allowed
+# somewhere, and the library does not know about this feature.
+diagnoseNetworkPolicy:
+  enabled: true
+  # The API server is not a pod, so a NetworkPolicy cannot select it by label.
+  # 0.0.0.0/0 on 443 and 6443 is the portable answer; narrow it to the API
+  # server's CIDR if your cluster has a stable one.
+  apiServerCIDR: 0.0.0.0/0
+  apiServerPorts: [443, 6443]
+  prometheusNamespace: monitoring
+  prometheusPodLabels:
+    app.kubernetes.io/name: prometheus
+  prometheusPort: 9090
+
+# --- service specifics -----------------------------------------------------
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 64Mi
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+
+env:
+  ENVIRONMENT: dev
+  LOG_LEVEL: info
+  WORK_BASE_LATENCY_MS: "60"
+  WORK_ERROR_RATE: "0.02"
+  ADMIN_ENABLED: "false"
+  REDIS_URL: redis://redis:6379/0
+  QUEUE_KEY: jobs
+  # AIOps diagnosis. Everything here is read once at import (app/config.py), so
+  # a change is a rolling restart, not a live reload.
+  # mock needs no key and no cluster: it answers from fixtures so the endpoint
+  # works on a fresh clone. Switch to gemini or nvidia and set LLM_API_KEY in
+  # the Secret (never in this file).
+  LLM_PROVIDER: mock
+  LLM_MODEL: ""
+  LLM_BASE_URL: ""
+  LLM_TIMEOUT_S: "30"
+  PROMETHEUS_URL: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  DIAGNOSE_MAX_ROUNDS: "4"
+  DIAGNOSE_MAX_LOG_LINES: "200"
+  DIAGNOSE_TIMEOUT_S: "45"
+  DIAGNOSE_CACHE_TTL_S: "60"
+  DIAGNOSE_RATE_LIMIT_PER_MINUTE: "6"
+  DIAGNOSE_HTTP_TIMEOUT_S: "10"
+  DIAGNOSE_NAMESPACES: ""
+  DIAGNOSE_DEFAULT_NAMESPACE: ""

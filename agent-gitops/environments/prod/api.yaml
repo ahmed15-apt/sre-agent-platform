@@ -1,0 +1,33 @@
+# api, prod. Two replicas minimum, an HPA, and no admin endpoint.
+replicaCount: 2
+image:
+  tag: prod
+env:
+  ENVIRONMENT: prod
+  LOG_LEVEL: info
+  WORK_BASE_LATENCY_MS: "40"
+  WORK_ERROR_RATE: "0.002"
+  ADMIN_ENABLED: "false"
+  REDIS_URL: redis://redis:6379/0
+  # Left on mock so prod comes up without a key. To use a real model:
+  #   kubectl -n agent-prod create secret generic api --from-literal=LLM_API_KEY=...
+  # then set LLM_PROVIDER to gemini or nvidia and set LLM_MODEL. The Secret is
+  # injected with envFrom; the key never appears in Git or in values.yaml.
+  LLM_PROVIDER: mock
+  DIAGNOSE_NAMESPACES: agent-prod
+  DIAGNOSE_DEFAULT_NAMESPACE: agent-prod
+  # Prod gets a bigger budget than dev: two replicas means two independent
+  # per-process limiters, so the effective ceiling is this times replicas.
+  DIAGNOSE_RATE_LIMIT_PER_MINUTE: "12"
+  DIAGNOSE_MAX_ROUNDS: "5"
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 384Mi}
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 65
+pdb:
+  enabled: true
+  minAvailable: 1

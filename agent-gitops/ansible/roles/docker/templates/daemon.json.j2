@@ -1,0 +1,13 @@
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "50m",
+    "max-file": "3"
+  },
+  "storage-driver": "overlay2",
+  "live-restore": true,
+  "no-new-privileges": true,
+  "default-address-pools": [
+    { "base": "172.31.0.0/16", "size": 24 }
+  ]
+}

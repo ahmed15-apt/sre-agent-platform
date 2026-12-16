@@ -1,0 +1,22 @@
+# Versions are pinned here and nowhere else. Bumping a version is a one-line
+# diff you can see in review.
+k3s_version: "v1.31.4+k3s1"
+kubectl_version: "v1.31.4"
+helm_version: "v3.16.4"
+argocd_version: "v2.13.3"
+
+timezone: "Africa/Cairo"
+
+# amd64 or arm64. Used for every downloaded binary.
+target_arch: "amd64"
+
+# Non-root user that gets docker access and the kubeconfig. Empty means "do not
+# create one" (the VPS path runs as root).
+admin_user: "platform"
+
+# CIDRs allowed to reach the k3s API and SSH. Narrow this for anything public.
+admin_cidrs:
+  - "0.0.0.0/0"
+
+# unattended-upgrades: install security updates nightly, never reboot on its own.
+unattended_reboot: false

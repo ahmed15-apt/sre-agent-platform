@@ -1,0 +1,192 @@
+nameOverride: ""
+fullnameOverride: ""
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ahmed15-apt/agent-platform/web
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  automount: false
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: ["ALL"]
+
+containerPort: 8080
+service:
+  enabled: true
+  type: ClusterIP
+  port: 80
+  portName: http
+
+secret:
+  existingSecret: ""
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    cpu: 200m
+    memory: 96Mi
+
+probes:
+  startup:
+    enabled: true
+    path: /healthz
+    failureThreshold: 30
+    periodSeconds: 2
+  liveness:
+    enabled: true
+    path: /healthz
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    path: /readyz
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 2
+
+command: []
+args: []
+terminationGracePeriodSeconds: 30
+preStopSleepSeconds: 5
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+podAntiAffinity:
+  enabled: true
+  topologyKey: kubernetes.io/hostname
+  weight: 100
+
+serviceMonitor:
+  enabled: true
+  port: metrics
+  path: /metrics
+  interval: 15s
+  scrapeTimeout: 10s
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: false
+  ingressFromNamespaces: [kube-system, kong]
+  extraIngressPorts: []
+  egress:
+    allowDNS: true
+    # The web tier calls the api and nothing else.
+    toPods:
+      - selector:
+          app.kubernetes.io/name: api
+        ports:
+          - protocol: TCP
+            port: 8080
+
+# --- service specifics -----------------------------------------------------
+# nginx-unprivileged runs as UID 101, so the pod context differs from the
+# python services.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 101
+  runAsGroup: 101
+  fsGroup: 101
+  seccompProfile:
+    type: RuntimeDefault
+
+extraPorts:
+  - name: metrics
+    containerPort: 9113
+    protocol: TCP
+
+# nginx has no Prometheus endpoint of its own. The exporter reads stub_status
+# from the sidecar and serves it on 9113, which is what ServiceMonitor scrapes.
+extraContainers:
+  - name: metrics-exporter
+    image: nginx/nginx-prometheus-exporter:1.3.0
+    args: ["--nginx.scrape-uri=http://127.0.0.1:8080/stub_status"]
+    ports:
+      - name: metrics
+        containerPort: 9113
+        protocol: TCP
+    # The exporter has its own health endpoint. A sidecar without probes is a
+    # sidecar that can be dead while the pod stays Ready, which is the exact
+    # failure mode metrics exporters have.
+    livenessProbe:
+      httpGet:
+        path: /-/healthy
+        port: metrics
+      periodSeconds: 10
+    readinessProbe:
+      httpGet:
+        path: /-/healthy
+        port: metrics
+      periodSeconds: 5
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+
+# readOnlyRootFilesystem with nginx needs three writable paths.
+volumes:
+  - name: cache
+    emptyDir:
+      sizeLimit: 64Mi
+  - name: run
+    emptyDir:
+      sizeLimit: 16Mi
+  - name: tmp
+    emptyDir:
+      sizeLimit: 16Mi
+volumeMounts:
+  - name: cache
+    mountPath: /var/cache/nginx
+  - name: run
+    mountPath: /var/run
+  - name: tmp
+    mountPath: /tmp
+
+env:
+  API_HOST: api
+  API_PORT: "80"

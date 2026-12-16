@@ -1,0 +1,15 @@
+# One Ingress and one Gateway, both splitting / to web and /api to api.
+ingress:
+  enabled: true
+  className: traefik
+  host: agent.dev.localhost
+gateway:
+  enabled: true
+  className: kong
+  host: agent.dev.localhost
+  apiHostname: api.dev.localhost
+  # Kong plugins attached to the /api route. Rate limiting and a correlation id
+  # are on by default; add agent-jwt and agent-key-auth to require credentials.
+  plugins:
+    - agent-rate-limit
+    - agent-correlation-id

@@ -1,0 +1,23 @@
+# api, dev. One replica: this is the environment you break on purpose.
+replicaCount: 1
+image:
+  tag: dev
+env:
+  ENVIRONMENT: dev
+  LOG_LEVEL: debug
+  WORK_BASE_LATENCY_MS: "60"
+  WORK_ERROR_RATE: "0.02"
+  ADMIN_ENABLED: "true"
+  REDIS_URL: redis://redis:6379/0
+  # The diagnosis agent runs on fixtures here: no key, no cluster reads, so the
+  # endpoint works the moment the pod is up. Set LLM_PROVIDER to gemini or nvidia
+  # and put LLM_API_KEY in the api Secret to try the real thing.
+  LLM_PROVIDER: mock
+  # Only these namespaces are readable, on top of the Role's own scope.
+  DIAGNOSE_NAMESPACES: agent-dev
+  DIAGNOSE_DEFAULT_NAMESPACE: agent-dev
+  DIAGNOSE_RATE_LIMIT_PER_MINUTE: "6"
+  DIAGNOSE_MAX_ROUNDS: "4"
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 384Mi}

@@ -1,0 +1,32 @@
+# Bootstrap a host so it can run the platform.
+#
+# The order matters and is the point of this file:
+#   1. base packages and time          - everything below assumes them
+#   2. hardening and firewall          - before any port opens
+#   3. container runtime               - k3s can use it, Docker is for local work
+#   4. k3s prerequisites               - swap off, kernel modules, sysctl
+#   5. k3s                             - the cluster itself
+#   6. cli tools                       - kubectl, helm, argocd on the host
+#
+# Terraform creates the machine. This playbook prepares it. ArgoCD then owns
+# everything above the cluster. That is the whole split.
+- name: Bootstrap a k3s host
+  hosts: k3s_hosts:k3s_local
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: common
+      tags: [common]
+    - role: hardening
+      tags: [hardening]
+    - role: firewall
+      tags: [firewall]
+    - role: docker
+      tags: [docker]
+    - role: k3s_prereqs
+      tags: [k3s, prereqs]
+    - role: k3s
+      tags: [k3s]
+    - role: cli_tools
+      tags: [cli]

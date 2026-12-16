@@ -1,0 +1,14 @@
+# worker, prod. No HPA: a worker scales on queue depth, and this project does
+# not ship a queue-depth autoscaler. KEDA is the next step, and saying so is
+# better than an HPA on CPU that never reacts.
+replicaCount: 2
+image:
+  tag: prod
+env:
+  ENVIRONMENT: prod
+  WORKER_PROCESS_MS: "250"
+  WORKER_ERROR_RATE: "0.002"
+  REDIS_URL: redis://redis:6379/0
+pdb:
+  enabled: true
+  minAvailable: 1

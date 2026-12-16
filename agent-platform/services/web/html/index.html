@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>agent-platform · status</title>
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="brand">
+    <span class="eyebrow">platform</span>
+    <span class="brand-name">agent-platform</span>
+  </div>
+  <div class="status-wrap" role="status" aria-live="polite">
+    <span class="pill" id="pill" data-state="unknown">
+      <span class="pill-dot" aria-hidden="true"></span>
+      <span class="pill-text" id="pill-text">checking</span>
+    </span>
+  </div>
+</header>
+
+<p class="notice" id="notice" role="status" aria-live="polite"></p>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <!-- Decoration only: pure CSS, no fetch, so it renders identically whether
+         the api answers or not. aria-hidden because it carries no information. -->
+    <div class="aurora" aria-hidden="true">
+      <span class="blob b1"></span>
+      <span class="blob b2"></span>
+      <span class="blob b3"></span>
+      <span class="dots"></span>
+    </div>
+
+    <div class="hero-copy">
+      <p class="eyebrow">live status</p>
+      <h1 id="hero-title">Four services, one queue, measured as they run.</h1>
+      <p class="lede">
+        Every number on this page comes from the api on the same origin: real
+        counters from Prometheus, a real PING to Redis, and a heartbeat the
+        worker writes on every loop. Nothing here is a mock.
+      </p>
+      <p class="hero-meta">
+        <span class="eyebrow">window</span>
+        <span id="window-text">5m traffic · 6h availability</span>
+      </p>
+    </div>
+
+    <figure class="topo">
+      <figcaption class="eyebrow">topology</figcaption>
+
+      <!-- Wide layout. Text sizes are in viewBox units, so this one is for
+           anything wider than 720px where the diagram is drawn near 1:1. -->
+      <svg class="topo-svg topo-wide" viewBox="0 0 392 184" role="img"
+           aria-label="Request path: this browser to web to api to redis to worker, each node labelled with its current state.">
+        <defs>
+          <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0,0 L8,4 L0,8 z" class="edge-head"/>
+          </marker>
+        </defs>
+
+        <g class="edge">
+          <line x1="100" y1="33" x2="146" y2="33" marker-end="url(#arrow)"/>
+          <text x="123" y="25" class="edge-label" data-edge-rate="1">—</text>
+        </g>
+        <g class="edge">
+          <line x1="246" y1="33" x2="292" y2="33" marker-end="url(#arrow)"/>
+          <text x="269" y="25" class="edge-label" data-edge-rate="2">—</text>
+        </g>
+        <g class="edge">
+          <line x1="342" y1="58" x2="342" y2="126" marker-end="url(#arrow)"/>
+        </g>
+        <g class="edge">
+          <line x1="292" y1="151" x2="246" y2="151" marker-end="url(#arrow)"/>
+        </g>
+
+        <g class="node" data-node="client" data-state="unknown">
+          <title>client</title>
+          <rect x="0" y="8" width="100" height="50" rx="9"/>
+          <circle class="dot" cx="13" cy="24" r="3.5"/>
+          <text class="node-name" x="24" y="28">client</text>
+          <text class="node-state" x="13" y="45">unknown</text>
+        </g>
+        <g class="node" data-node="web" data-state="unknown">
+          <title>web</title>
+          <rect x="146" y="8" width="100" height="50" rx="9"/>
+          <circle class="dot" cx="159" cy="24" r="3.5"/>
+          <text class="node-name" x="170" y="28">web</text>
+          <text class="node-state" x="159" y="45">unknown</text>
+        </g>
+        <g class="node" data-node="api" data-state="unknown">
+          <title>api</title>
+          <rect x="292" y="8" width="100" height="50" rx="9"/>
+          <circle class="dot" cx="305" cy="24" r="3.5"/>
+          <text class="node-name" x="316" y="28">api</text>
+          <text class="node-state" x="305" y="45">unknown</text>
+        </g>
+        <g class="node" data-node="redis" data-state="unknown">
+          <title>redis</title>
+          <rect x="292" y="126" width="100" height="50" rx="9"/>
+          <circle class="dot" cx="305" cy="142" r="3.5"/>
+          <text class="node-name" x="316" y="146">redis</text>
+          <text class="node-state" x="305" y="163">unknown</text>
+        </g>
+        <g class="node" data-node="worker" data-state="unknown">
+          <title>worker</title>
+          <rect x="146" y="126" width="100" height="50" rx="9"/>
+          <circle class="dot" cx="159" cy="142" r="3.5"/>
+          <text class="node-name" x="170" y="146">worker</text>
+          <text class="node-state" x="159" y="163">unknown</text>
+        </g>
+      </svg>
+
+      <!-- Narrow layout: same graph, stacked, with type sized for a phone. -->
+      <svg class="topo-svg topo-narrow" viewBox="0 0 300 400" role="img"
+           aria-label="Request path: this browser to web to api to redis to worker, stacked, each node labelled with its current state.">
+        <defs>
+          <marker id="arrow-n" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0,0 L8,4 L0,8 z" class="edge-head"/>
+          </marker>
+        </defs>
+
+        <g class="edge">
+          <line x1="30" y1="60" x2="30" y2="82" marker-end="url(#arrow-n)"/>
+          <text x="44" y="76" class="edge-label edge-label-wide" data-edge-rate="1">—</text>
+        </g>
+        <g class="edge">
+          <line x1="30" y1="138" x2="30" y2="160" marker-end="url(#arrow-n)"/>
+          <text x="44" y="154" class="edge-label edge-label-wide" data-edge-rate="2">—</text>
+        </g>
+        <g class="edge">
+          <line x1="30" y1="216" x2="30" y2="238" marker-end="url(#arrow-n)"/>
+        </g>
+        <g class="edge">
+          <line x1="30" y1="294" x2="30" y2="316" marker-end="url(#arrow-n)"/>
+        </g>
+
+        <g class="node" data-node="client" data-state="unknown">
+          <title>client</title>
+          <rect x="4" y="6" width="292" height="54" rx="9"/>
+          <circle class="dot" cx="22" cy="27" r="4.5"/>
+          <text class="node-name" x="36" y="31">client</text>
+          <text class="node-state" x="22" y="48">unknown</text>
+        </g>
+        <g class="node" data-node="web" data-state="unknown">
+          <title>web</title>
+          <rect x="4" y="84" width="292" height="54" rx="9"/>
+          <circle class="dot" cx="22" cy="105" r="4.5"/>
+          <text class="node-name" x="36" y="109">web</text>
+          <text class="node-state" x="22" y="126">unknown</text>
+        </g>
+        <g class="node" data-node="api" data-state="unknown">
+          <title>api</title>
+          <rect x="4" y="162" width="292" height="54" rx="9"/>
+          <circle class="dot" cx="22" cy="183" r="4.5"/>
+          <text class="node-name" x="36" y="187">api</text>
+          <text class="node-state" x="22" y="204">unknown</text>
+        </g>
+        <g class="node" data-node="redis" data-state="unknown">
+          <title>redis</title>
+          <rect x="4" y="240" width="292" height="54" rx="9"/>
+          <circle class="dot" cx="22" cy="261" r="4.5"/>
+          <text class="node-name" x="36" y="265">redis</text>
+          <text class="node-state" x="22" y="282">unknown</text>
+        </g>
+        <g class="node" data-node="worker" data-state="unknown">
+          <title>worker</title>
+          <rect x="4" y="318" width="292" height="54" rx="9"/>
+          <circle class="dot" cx="22" cy="339" r="4.5"/>
+          <text class="node-name" x="36" y="343">worker</text>
+          <text class="node-state" x="22" y="360">unknown</text>
+        </g>
+      </svg>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="slo-title">
+    <h2 class="eyebrow" id="slo-title">objectives</h2>
+    <div class="stats">
+      <div class="stat">
+        <p class="stat-label">availability</p>
+        <p class="stat-value" id="slo-availability" data-slot="availability">—</p>
+        <p class="stat-meta">target <span id="slo-target">99.5%</span> · 6h window</p>
+        <div class="meter" aria-hidden="true"><span id="slo-meter" style="width:0%"></span></div>
+      </div>
+      <div class="stat">
+        <p class="stat-label">error budget left</p>
+        <p class="stat-value" id="slo-budget" data-slot="budget">—</p>
+        <p class="stat-meta">page at 25% · burn-rate alerts in Prometheus</p>
+        <div class="meter" aria-hidden="true"><span id="budget-meter" style="width:0%"></span></div>
+      </div>
+      <div class="stat">
+        <p class="stat-label">p95 latency</p>
+        <p class="stat-value" id="slo-p95" data-slot="p95">—</p>
+        <p class="stat-meta">objective <span id="slo-p95-target">300</span> ms · 5m window</p>
+        <div class="meter" aria-hidden="true"><span id="p95-meter" style="width:0%"></span></div>
+      </div>
+    </div>
+    <dl class="traffic">
+      <div>
+        <dt>request rate</dt>
+        <dd id="traffic-rate" data-slot="rate">—</dd>
+      </div>
+      <div>
+        <dt>error rate</dt>
+        <dd id="traffic-errors" data-slot="errors">—</dd>
+      </div>
+      <div>
+        <dt>worker queue</dt>
+        <dd id="traffic-worker" data-slot="worker">—</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="panel" aria-labelledby="runs-title">
+    <div class="panel-head">
+      <h2 class="eyebrow" id="runs-title">recent diagnoses</h2>
+      <span class="eyebrow muted" id="runs-count">0 of 0</span>
+    </div>
+    <ul class="runs" id="runs" aria-live="polite">
+      <li class="run empty">No diagnosis yet. <code>POST /api/diagnose</code> and it appears here.</li>
+    </ul>
+    <p class="panel-note" id="runs-note" role="note"></p>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <p>
+    <span class="eyebrow">sources</span>
+    <span id="sources">waiting for the first poll</span>
+  </p>
+  <p>
+    <span class="eyebrow">updated</span>
+    <span id="updated">—</span>
+    <span class="sep" aria-hidden="true">·</span>
+    <a href="/api/docs">api docs</a>
+  </p>
+</footer>
+</body>
+</html>

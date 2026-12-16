@@ -1,0 +1,60 @@
+# One ApplicationSet per environment, one Application per service.
+#
+# Why an ApplicationSet and not six hand-written Applications: the only thing
+# that differs between services is the chart path, the release name and the
+# values file, and that is exactly what a list generator is for. Adding a
+# service is one line here.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-dev
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          # Redis first, because everything else fails its readiness without it.
+          - {name: redis, chart: redis, wave: "-10"}
+          - {name: api, chart: api, wave: "0"}
+          - {name: api-canary, chart: api, wave: "0"}
+          - {name: worker, chart: worker, wave: "0"}
+          - {name: web, chart: web, wave: "0"}
+          # Routing last: it references Services that must exist first.
+          - {name: routing, chart: routing, wave: "10"}
+  template:
+    metadata:
+      name: '{{.name}}-dev'
+      labels:
+        app.kubernetes.io/part-of: agent-platform
+      annotations:
+        argocd.argoproj.io/sync-wave: '{{.wave}}'
+    spec:
+      project: default
+      sources:
+        - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+          targetRevision: main
+          path: 'charts/{{.chart}}'
+          helm:
+            releaseName: '{{.name}}'
+            valueFiles:
+              - '$values/environments/dev/{{.name}}.yaml'
+        - repoURL: https://github.com/ahmed15-apt/agent-gitops.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: agent-dev
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+        retry:
+          limit: 10
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m

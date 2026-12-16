@@ -1,0 +1,9 @@
+apiVersion: v2
+name: agent-lib
+description: >-
+  Shared templates for every service in agent-platform. A library chart cannot be
+  installed on its own: it exists so the three service charts do not repeat the
+  same Deployment, Service, probes and NetworkPolicy three times.
+type: library
+version: 0.1.0
+appVersion: "0.1.0"
